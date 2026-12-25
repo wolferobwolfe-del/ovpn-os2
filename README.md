@@ -105,7 +105,7 @@ moving to a release that includes them.
 
 ## What has been tested
 
-On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand:
+On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand unless noted:
 
 - `testkit/selftest.cmd`: `--test-crypto`, key generation, gateway detection, and a TLS 1.3 tunnel
   between two instances with key renegotiation
@@ -118,6 +118,10 @@ On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand:
   duplicated or out of order. When the sender instead sent over 100 packets at once after a pause, some
   were lost on the way to OS/2: 139 of 9,000 in the run that was traced, 86 of them in the peer's
   64-frame queue and 53 between the peer and `openvpn.exe` on OS/2.
+- Installing the driver through MPTS from the unpacked kit, in a copy of the virtual machine that never
+  had it: the driver loads with the adapter address typed in MPTS, the real card stays `lan0`, and the
+  `dev tap` and `dev tun` tests above pass again. Removing the adapter in MPTS leaves no trace of it in
+  `CONFIG.SYS` and `PROTOCOL.INI`.
 - `dev tap` to an unmodified OpenVPN 2.6.19 server (Ubuntu 24.04, OpenSSL 3.0.13, in WSL): address
   pushed by the server, ping up to 6000 bytes in both directions without loss, 20 MB files down and up
   identical at 400 to 480 KB/s with a key change every 60 seconds, and reconnecting. Of 9,000 numbered
@@ -158,7 +162,7 @@ services imitated (`wmake test` in `driver/`).
 
 Separately, the 29 mbedTLS self-tests that were run pass with the same compiler options.
 
-**Not tested on OS/2:** installing the driver through MPTS, traffic in a TCP tunnel, proxies,
+**Not tested on OS/2:** traffic in a TCP tunnel, proxies,
 compressed packets, and real hardware, including the timing-based entropy on a CPU without RDRAND.
 
 The TAP device name and IOCTLs follow the published OS/2 patch for OpenVPN 2.2.2

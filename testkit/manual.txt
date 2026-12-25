@@ -52,7 +52,7 @@ Features in this manual are marked by how they were tested:
 
    Self-test: encryption, key generation, TLS 1.3 tunnel ............... [A]
    Network driver, installed by hand ................................... [A]
-   Network driver, installed through MPTS .............................. [U]
+   Network driver, installed through MPTS .............................. [A]
    dev tap tunnel over UDP ............................................. [A]
    dev tun tunnel over UDP, point-to-point addresses ................... [A]
    dev tun with topology subnet ........................................ [A]
@@ -285,14 +285,35 @@ Step 4.  Shut down and start OS/2 again.  The driver shows:
          OVPNET$ loaded, address 024F........
 
 
-7.2  WITH MPTS  [U]
+7.2  WITH MPTS  [A]
 -------------------
 
-   1. Start MPTS.  Choose Configure, then LAN adapters and protocols.
-   2. Choose Other adapters, and give it the DRIVER directory of this package.
-   3. Add "OpenVPN Virtual Ethernet (open source)" to the current
-      configuration, and add IBM TCP/IP to it.  Leave your real card as it is.
-   4. Leave MPTS, let it change CONFIG.SYS, and start OS/2 again.
+   1. Start \IBMCOM\MPTS.EXE.  Choose Configure, then "LAN adapters and
+      protocols" and Configure again.
+   2. Choose "Other adapters..." and give it the DRIVER directory of this
+      package, for example C:\OPENVPN\DRIVER.  MPTS copies the driver and
+      shows no message.
+   3. Under Network Adapters, select "OpenVPN Virtual Ethernet (open source)"
+      and choose Add below that list.
+   4. Under Protocols, select "IBM TCP/IP" (the last line) and choose Add below
+      that list.  The current configuration must now look like this, with your
+      real card first, as number 0:
+
+         your real card
+              0 - IBM TCP/IP
+         OpenVPN Virtual Ethernet (open source)
+              1 - IBM TCP/IP
+
+   5. If you want a fixed adapter address (section 7.3), select the OpenVPN
+      line, choose Edit and type it.  Otherwise leave it out.
+   6. Choose OK, Close and Exit.  Let MPTS update CONFIG.SYS.  It keeps the old
+      file as CONFIG.MPT.
+   7. Shut down and start OS/2 again.  The driver shows the two lines of step 4
+      in section 7.1.
+
+MPTS also moves some of its own lines and directories in CONFIG.SYS.  That did
+no harm in the test.  It writes the names in PROTOCOL.INI in lower case, as
+ovpntap_nif.  That makes no difference.
 
 
 7.3  THE ADAPTER'S ADDRESS
@@ -301,7 +322,8 @@ Step 4.  Shut down and start OS/2 again.  The driver shows:
 Without a setting, the driver makes up a new Ethernet address, starting with
 02:4F, each time OS/2 starts.  That is fine for dev tun.  For dev tap you may
 want a fixed one, for example for a DHCP server or a filter on the other side.
-Add it to the driver's section in PROTOCOL.INI:
+Type it in MPTS (section 7.2), or add it to the driver's section in
+PROTOCOL.INI:
 
          [OVPNTAP_NIF]
             DriverName = OVPNET$
@@ -838,8 +860,11 @@ FROM OPENVPN.EXE
 ===============================================================================
 
    1. End OpenVPN.
-   2. Remove the adapter in MPTS.  Or, if you installed by hand, undo the three
-      changes in PROTOCOL.INI and remove the line in CONFIG.SYS.
+   2. In MPTS, under Current Configuration, select "1 - IBM TCP/IP" below the
+      OpenVPN adapter and choose Remove.  Then do the same with the adapter
+      itself; MPTS refuses the other order.  Leave MPTS as in section 7.2.
+      Or, if you installed by hand, undo the three changes in PROTOCOL.INI and
+      remove the line in CONFIG.SYS.
       Do both: with only one of them undone, your network does not work.
    3. Start OS/2 again.
    4. Delete OVPNTAP.OS2 and OVPNTAP.NIF in \IBMCOM\MACS, and the OpenVPN
