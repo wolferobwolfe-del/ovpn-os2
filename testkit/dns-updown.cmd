@@ -94,6 +94,7 @@ connect:
    call write_file save, 'OVPNDNS' size || nl || original || text
    call write_file conf, text
    say 'dns-updown: using DNS server(s)' strip(servers)
+   call remind
    return
 
 /* ---------------------------------------------------------------------- */
@@ -114,8 +115,15 @@ restore:
    else do
       call write_file conf, original
       say 'dns-updown: restored' conf
+      call remind
    end
    call SysFileDelete save
+   return
+
+/* most programs read RESOLV2 only when they start */
+remind:
+   say 'dns-updown: close and restart programs that are already open, such as'
+   say '            your browser, or they keep using the old DNS servers'
    return
 
 /* sets have_save, missing, original and ours */

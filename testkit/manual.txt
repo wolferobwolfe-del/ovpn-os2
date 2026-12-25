@@ -552,9 +552,16 @@ To use only yours, and ignore those of the server, add this as well:
          pull-filter ignore "dns "
 
 The script uses at most three IPv4 servers.  It cannot send only some names to
-the VPN's servers, and does not support encrypted DNS.  Programs that are
-already running may have to be started again to notice the change.  It works
-with CMD.EXE and with 4OS2.
+the VPN's servers, and does not support encrypted DNS.  It works with CMD.EXE
+and with 4OS2.
+
+RESTART OPEN PROGRAMS.  Many programs, such as Firefox, seem to read RESOLV2
+only when they start.  A browser that was open before you connected then keeps
+asking the old DNS server, gets no answer through the VPN, and loads no pages,
+although the VPN works.  Close the program completely (File, Exit; closing a
+tab is not enough), check in the Window List (Ctrl+Esc) that it is gone, and
+start it again.  The same can happen after disconnecting, if the VPN's DNS
+servers can only be reached through the VPN.  The script reminds you each time.
 
 
 ===============================================================================
@@ -749,6 +756,11 @@ THE TUNNEL IS UP, BUT NOTHING ANSWERS
 ADDRESSES WORK, BUT NAMES DO NOT
    "ping 1.1.1.1" is answered, "ping example.com" says "unknown host", and the
    browser cannot load pages.  Use DNS-UPDOWN.CMD, see section 13.
+
+NEW PROGRAMS WORK, BUT AN OPEN BROWSER LOADS NO PAGES
+   The browser still asks the DNS server from before you connected.  Close it
+   completely and start it again, see "Restart open programs" in section 13.
+   To check:  "netstat -s" shows "domain..53" with the old server's address.
 
 SMALL PINGS WORK, LARGE TRANSFERS STOP
    Packets are too large for some part of the way.  Try:   mssfix 1300
