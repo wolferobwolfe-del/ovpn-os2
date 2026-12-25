@@ -466,9 +466,10 @@ socket_defined(const socket_descriptor_t sd)
 /*
  * HTTPS port sharing capability
  */
-#if defined(ENABLE_PORT_SHARE) && defined(SCM_RIGHTS) && defined(HAVE_MSGHDR)  \
+#if (defined(ENABLE_PORT_SHARE) && defined(SCM_RIGHTS) && defined(HAVE_MSGHDR)  \
     && defined(HAVE_CMSGHDR) && defined(CMSG_FIRSTHDR) && defined(CMSG_NXTHDR) \
-    && defined(HAVE_RECVMSG) && defined(HAVE_SENDMSG)
+    && defined(HAVE_RECVMSG) && defined(HAVE_SENDMSG)) \
+    || (defined(ENABLE_PORT_SHARE) && defined(TARGET_OS2))
 #define PORT_SHARE 1
 #else
 #define PORT_SHARE 0

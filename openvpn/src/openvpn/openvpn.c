@@ -31,6 +31,7 @@
 #include "multi.h"
 #include "win32.h"
 #include "platform.h"
+#include "ps.h"
 #include "string.h"
 
 #include "memdbg.h"
@@ -176,6 +177,10 @@ openvpn_main(int argc, char *argv[])
         fprintf(stderr, "openvpn: TCP/IP is not running (sock_init failed)\n");
         return 1;
     }
+    if (argc == 3 && !strcmp(argv[1], "--os2-port-share"))
+    {
+        return port_share_child(atoi(argv[2])); /* started by port_share_open() */
+    }
 #endif
 
     if (init_static())
@@ -272,6 +277,15 @@ openvpn_main(int argc, char *argv[])
                 break;
             }
 
+#ifdef TARGET_OS2
+            /* There is no fork(): a daemon is a second copy, which has to read any
+             * password itself, so leave before asking. */
+            if (c.first_time)
+            {
+                c.did_we_daemonize = possibly_become_daemon(&c.options);
+            }
+#endif
+
             /* Query passwords before becoming a daemon if we don't use the
              * management interface to get them. */
             if (!(c.options.management_flags & MF_QUERY_PASSWORDS))
@@ -282,7 +296,9 @@ openvpn_main(int argc, char *argv[])
             /* become a daemon if --daemon */
             if (c.first_time)
             {
+#ifndef TARGET_OS2
                 c.did_we_daemonize = possibly_become_daemon(&c.options);
+#endif
                 write_pid_file(c.options.writepid, c.options.chroot_dir);
             }
 

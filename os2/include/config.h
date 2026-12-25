@@ -9,9 +9,13 @@
 #define ENABLE_MANAGEMENT 1
 #define ENABLE_NTLM 1
 #define ENABLE_OFB_CFB_MODE 1
-#define ENABLE_COMP_STUB 1
-/* Not enabled: LZO/LZ4 (deprecated by OpenVPN), PLUGIN (no dlopen), PKCS11,
- * PORT_SHARE and --multihome (need fd passing / cmsg support). */
+#define ENABLE_LZO 1
+#define HAVE_LZO_LZO1X_H 1
+#define ENABLE_LZ4 1
+#define ENABLE_PLUGIN 1
+#define HAVE_DLFCN_H 1
+#define ENABLE_PORT_SHARE 1
+/* Not enabled: PKCS11 (no pkcs11-helper or token drivers for OS/2). */
 
 #define HAVE_SA_FAMILY_T 1
 #define HAVE_BASENAME 1

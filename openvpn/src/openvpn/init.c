@@ -1160,6 +1160,12 @@ possibly_become_daemon(const struct options *options)
     if (options->daemon)
     {
         /* Don't chdir immediately, but the end of the init sequence, if needed */
+#ifdef TARGET_OS2
+        if (!options->log)
+        {
+            msg(M_WARN, "WARNING: --daemon without --log: messages will be lost");
+        }
+#endif
 
 #if defined(__APPLE__) && defined(__clang__)
 #pragma clang diagnostic push

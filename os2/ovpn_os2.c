@@ -3,6 +3,7 @@
 #define INCL_DOSERRORS
 #define INCL_DOSMISC
 #define INCL_DOSDATETIME
+#define INCL_DOSMODULEMGR
 #include <os2.h>
 #ifndef OVPN_OS2_IMPL
 #error "compile with -dOVPN_OS2_IMPL, or the wrappers call themselves"
@@ -13,8 +14,13 @@
 #include <conio.h>
 #include <sys/timeb.h>
 #include <net/route.h>
+#include <direct.h>
+#include <dos.h>
+#include "dlfcn.h"
 
 extern char **environ;
+
+#define DAEMON_VAR "OVPN_OS2_DAEMON"    /* set for the copy that daemon() starts */
 
 /* ================= errno translation ================= */
 
@@ -131,9 +137,18 @@ ovpn_os2_gettimeofday(struct timeval *tv, void *tz)
     return 0;
 }
 
+static char start_dir[PATH_MAX];
+static bool is_daemon_child;
+
 bool
 ovpn_os2_init(void)
 {
+    getcwd(start_dir, sizeof(start_dir));
+    if (getenv(DAEMON_VAR))
+    {
+        is_daemon_child = true;
+        putenv(DAEMON_VAR "=");
+    }
     return sock_init() == 0;
 }
 
@@ -621,6 +636,39 @@ ovpn_os2_default_gateway(uint32_t *gw, uint32_t *mask, char *iface)
     return found;
 }
 
+/* The addresses of all interfaces, network byte order turned into host order. */
+int
+ovpn_os2_local_addrs(uint32_t *out, int max)
+{
+    char *at = calloc(1, 65536);
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    int i, j, n, found = -1;
+
+    if (at && s >= 0 && os2_ioctl(s, SIOSTATAT, at, 65535) >= 0)
+    {
+        const struct statatreq *a = (const struct statatreq *)(at + 2);
+        n = *(short *)at;
+        found = 0;
+        for (i = 0; i < n && found < max && (const char *)(a + i + 1) <= at + 65536; ++i)
+        {
+            uint32_t ip = ntohl(a[i].addr);
+            for (j = 0; j < found && out[j] != ip; ++j)
+            {
+            }
+            if (ip && j == found)
+            {
+                out[found++] = ip;
+            }
+        }
+    }
+    if (s >= 0)
+    {
+        soclose(s);
+    }
+    free(at);
+    return found;
+}
+
 /* ================= signals ================= */
 
 #define NSIGS 32
@@ -712,13 +760,139 @@ int sigemptyset(sigset_t *s) { *s = 0; return 0; }
 
 /* ================= processes ================= */
 
+bool
+ovpn_os2_is_daemon(void)
+{
+    return is_daemon_child;
+}
+
+/*
+ * No fork() on OS/2.  Start this program again with the same command line, in
+ * the background and in the directory it was first started from, and leave.
+ * In that second copy, daemon() just returns.
+ */
 int
 daemon(int nochdir, int noclose)
 {
+    static char exe[_MAX_PATH], args[_MAX_PATH + 4096], fail[_MAX_PATH];
+    RESULTCODES rc;
+    APIRET r;
+    size_t n, len = 1;
+    char *block, *p;
+    int i;
+
     (void)nochdir;
     (void)noclose;
-    errno = ENOSYS;             /* use "detach openvpn ..." instead */
+    if (is_daemon_child)
+    {
+        return 0;
+    }
+
+    _cmdname(exe);
+    n = strlen(exe) + 1;
+    memcpy(args, exe, n);
+    _bgetcmd(args + n, 4096);               /* "exe\0arguments\0\0" */
+
+    for (i = 0; environ[i]; ++i)
+    {
+        len += strlen(environ[i]) + 1;
+    }
+    block = p = calloc(1, len + sizeof(DAEMON_VAR "=1"));
+    if (!block)
+    {
+        return -1;
+    }
+    for (i = 0; environ[i]; ++i)
+    {
+        strcpy(p, environ[i]);
+        p += strlen(p) + 1;
+    }
+    strcpy(p, DAEMON_VAR "=1");
+
+    if (start_dir[0])
+    {
+        unsigned drives;
+        _dos_setdrive(toupper(start_dir[0]) - 'A' + 1, &drives);
+        chdir(start_dir);                   /* before any --cd */
+    }
+    fflush(NULL);
+    r = DosExecPgm(fail, sizeof(fail), EXEC_BACKGROUND, (PCSZ)args, (PCSZ)block, &rc, (PCSZ)exe);
+    free(block);
+    if (r)
+    {
+        errno = r == ERROR_NOT_ENOUGH_MEMORY ? ENOMEM : ENOEXEC;
+        return -1;
+    }
+    printf("OpenVPN continues in the background, process %lu\n", (unsigned long)rc.codeTerminate);
+    fflush(NULL);
+    _exit(0);
     return -1;
+}
+
+/* ================= plug-in DLLs ================= */
+
+static char dl_msg[_MAX_PATH + 64];
+
+void *
+dlopen(const char *file, int mode)
+{
+    char path[_MAX_PATH], fail[_MAX_PATH] = "";
+    HMODULE h = 0;
+    APIRET rc;
+    char *p;
+
+    (void)mode;
+    if (!_fullpath(path, file, sizeof(path)))   /* or DosLoadModule searches LIBPATH */
+    {
+        strcpy(dl_msg, "path too long");
+        return NULL;
+    }
+    for (p = path; *p; ++p)
+    {
+        if (*p == '/')
+        {
+            *p = '\\';
+        }
+    }
+    rc = DosLoadModule((PSZ)fail, sizeof(fail), (PCSZ)path, &h);
+    if (rc)
+    {
+        sprintf(dl_msg, "DosLoadModule error %lu (%.200s)", (unsigned long)rc, fail);
+        return NULL;
+    }
+    return (void *)h;
+}
+
+void *
+dlsym(void *handle, const char *name)
+{
+    char under[128];
+    PFN f = NULL;
+    APIRET rc = DosQueryProcAddr((HMODULE)handle, 0, (PCSZ)name, &f);
+    if (rc)
+    {
+        _snprintf(under, sizeof(under) - 1, "_%s", name);
+        under[sizeof(under) - 1] = 0;
+        rc = DosQueryProcAddr((HMODULE)handle, 0, (PCSZ)under, &f);
+    }
+    if (rc)
+    {
+        sprintf(dl_msg, "DosQueryProcAddr error %lu", (unsigned long)rc);
+        return NULL;
+    }
+    return (void *)f;
+}
+
+int
+dlclose(void *handle)
+{
+    return DosFreeModule((HMODULE)handle) ? -1 : 0;
+}
+
+const char *
+dlerror(void)
+{
+    return dl_msg;
 }
 
 pid_t

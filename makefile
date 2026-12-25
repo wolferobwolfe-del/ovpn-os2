@@ -1,4 +1,4 @@
-# makefile - OpenVPN 2.7.10 + mbedTLS 3.6.8 for 32-bit OS/2, Open Watcom wmake
+# makefile - OpenVPN 2.7.10 + mbedTLS 3.6.8, and the TAP driver, for 32-bit OS/2, Open Watcom wmake
 #
 #   wmake            build openvpn.exe
 #   wmake clean      delete the objects and openvpn.exe
@@ -9,7 +9,8 @@ INC = -i=$(%WATCOM)\h -i=$(%WATCOM)\h\os2
 CC  = wcc386
 CF  = -zq -x -bt=os2 -bm -za99 -5r -fp5 -fpi87 -sg -ox -w1 -i=os2\include -i=mbedtls\include $(INC)
 MF  = -fi=mbedtls_os2_pre.h -i=mbedtls\library -i=mbedtls\3rdparty\everest\include -i=mbedtls\3rdparty\p256-m
-OF  = -dHAVE_CONFIG_H -fi=ovpn_os2.h -i=openvpn\include -i=openvpn\src\compat -i=openvpn\src\openvpn
+OF  = -dHAVE_CONFIG_H -fi=ovpn_os2.h -i=openvpn\include -i=openvpn\src\compat -i=openvpn\src\openvpn -i=lzo\include -i=lz4
+LF  = -i=lzo\include -i=lzo\src -i=lz4
 
 M = build\mbedtls
 O = build\openvpn
@@ -213,9 +214,17 @@ OOBJ = &
   $(O)\vlan.obj &
   $(O)\mbedtls_os2.obj &
   $(O)\ovpn_os2.obj &
-  $(O)\tap_os2.obj
+  $(O)\tap_os2.obj &
+  $(O)\tun_eth.obj &
+  $(O)\lz4.obj &
+  $(O)\lzo1x_1o.obj &
+  $(O)\lzo1x_d2.obj &
+  $(O)\lzo_init.obj &
+  $(O)\lzo_ptr.obj &
+  $(O)\lzo_str.obj &
+  $(O)\lzo_util.obj
 
-all: .symbolic openvpn.exe
+all: .symbolic openvpn.exe ovpntap.os2
 
 crypto: .symbolic $(MOBJ)
 vpn: .symbolic $(OOBJ)
@@ -617,6 +626,28 @@ $(O)\ovpn_os2.obj: os2\ovpn_os2.c $(HDRS)
   $(CC) $(CF) -dOVPN_OS2_IMPL $(OF) -fo=$@ os2\ovpn_os2.c
 $(O)\tap_os2.obj: os2\tap_os2.c $(HDRS)
   $(CC) $(CF) -dOVPN_OS2_IMPL $(OF) -fo=$@ os2\tap_os2.c
+$(O)\tun_eth.obj: os2\tun_eth.c os2\tun_eth.h
+  $(CC) $(CF) -fo=$@ os2\tun_eth.c
+$(O)\lz4.obj: lz4\lz4.c
+  $(CC) $(CF) $(LF) -fo=$@ lz4\lz4.c
+$(O)\lzo1x_1o.obj: lzo\src\lzo1x_1o.c
+  $(CC) $(CF) $(LF) -fo=$@ lzo\src\lzo1x_1o.c
+$(O)\lzo1x_d2.obj: lzo\src\lzo1x_d2.c
+  $(CC) $(CF) $(LF) -fo=$@ lzo\src\lzo1x_d2.c
+$(O)\lzo_init.obj: lzo\src\lzo_init.c
+  $(CC) $(CF) $(LF) -fo=$@ lzo\src\lzo_init.c
+$(O)\lzo_ptr.obj: lzo\src\lzo_ptr.c
+  $(CC) $(CF) $(LF) -fo=$@ lzo\src\lzo_ptr.c
+$(O)\lzo_str.obj: lzo\src\lzo_str.c
+  $(CC) $(CF) $(LF) -fo=$@ lzo\src\lzo_str.c
+$(O)\lzo_util.obj: lzo\src\lzo_util.c
+  $(CC) $(CF) $(LF) -fo=$@ lzo\src\lzo_util.c
+
+DRV = driver\devhdr.asm driver\ovpntap.c driver\config.c driver\ovpntap.h driver\ndis2.h driver\makefile
+ovpntap.os2: $(DRV)
+  cd driver
+  wmake -h all
+  cd ..
 
 openvpn.exe: $(MOBJ) $(OOBJ) makefile
   %create build\openvpn.lnk
@@ -632,3 +663,5 @@ clean: .symbolic
   @if exist build\mbedtls\*.obj del build\mbedtls\*.obj
   @if exist build\openvpn\*.obj del build\openvpn\*.obj
   @if exist openvpn.exe del openvpn.exe
+  @if exist build\driver\*.obj del build\driver\*.obj
+  @if exist ovpntap.os2 del ovpntap.os2

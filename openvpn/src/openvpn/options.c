@@ -285,7 +285,7 @@ static const char usage_message[] =
     "--ping-timer-rem: Run the --ping-exit/--ping-restart timer only if we have a\n"
     "                  remote address.\n"
     "--ping n        : Ping remote once every n seconds over TCP/UDP port.\n"
-#if ENABLE_IP_PKTINFO
+#if ENABLE_IP_PKTINFO || defined(TARGET_OS2)
     "--multihome     : Configure a multi-homed UDP server.\n"
 #endif
     "--remap-usr1 s  : On SIGUSR1 signals, remap signal (s='SIGHUP' or 'SIGTERM').\n"
@@ -3801,6 +3801,42 @@ helper_hashmap_sizes(struct options *o)
     }
 }
 
+#ifdef TARGET_OS2
+/*
+ * The stack cannot choose the source address of a UDP packet, so --multihome
+ * listens on each of the computer's addresses with a socket of its own.
+ */
+static void
+options_os2_multihome(struct options *o)
+{
+    uint32_t addr[64];
+    int n;
+
+    if (!o->os2_multihome || o->ce.local_list)
+    {
+        return; /* each --local address has its own socket already */
+    }
+    if (o->mode != MODE_SERVER)
+    {
+        msg(M_USAGE, "On OS/2, --multihome needs --mode server.  Use --local instead");
+    }
+    n = ovpn_os2_local_addrs(addr, SIZE(addr));
+    if (n <= 0)
+    {
+        msg(M_USAGE, "Cannot list the local addresses for --multihome.  Use one --local line for each");
+    }
+    for (int i = 0; i < n; ++i)
+    {
+        struct local_entry *e = alloc_local_entry(&o->ce, M_USAGE, &o->gc);
+        ASSERT(e);
+        e->local = print_in_addr_t(addr[i], 0, &o->gc);
+        e->port = o->ce.local_port;
+        e->proto = o->ce.proto;
+        msg(M_INFO, "multihome: listening on %s", e->local);
+    }
+}
+#endif /* ifdef TARGET_OS2 */
+
 static void
 options_postprocess_mutate(struct options *o, struct env_set *es)
 {
@@ -3857,6 +3893,10 @@ options_postprocess_mutate(struct options *o, struct env_set *es)
         ASSERT(ace);
         *ace = o->ce;
     }
+
+#ifdef TARGET_OS2
+    options_os2_multihome(o);
+#endif
 
     ASSERT(o->connection_list);
     for (i = 0; i < o->connection_list->len; ++i)
@@ -6349,6 +6389,13 @@ add_option(struct options *options, char *p[], bool is_inline, const char *file,
         VERIFY_PERMISSION(OPT_P_GENERAL);
         options->mlock = true;
     }
+#ifdef TARGET_OS2
+    else if (streq(p[0], "multihome") && !p[2])
+    {
+        VERIFY_PERMISSION(OPT_P_GENERAL);
+        options->os2_multihome = true;
+    }
+#endif
 #if ENABLE_IP_PKTINFO
     else if (streq(p[0], "multihome") && !p[2])
     {

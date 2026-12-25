@@ -1,0 +1,22 @@
+[OVPNTAP]
+ Type       = NDIS
+ Title      = "OpenVPN Virtual Ethernet (open source)"
+ Version    = 1.0
+ DriverName = OVPNET$
+ Xports     = NETBEUI LANDD
+
+[FILE]
+ Name       = OVPNTAP.OS2
+ Path       = \IBMCOM\MACS
+
+[NETADDRESS]
+ tag        = NETADDRESS
+ display    = "Network adapter address"
+ type       = hexstring
+ strlength  = 12
+ optional   = yes
+ editable   = yes
+ help       = "Ethernet address of the virtual adapter: 12 hexadecimal
+ digits, as in 02004F560001. The second digit must be 2, 6, A or E. Each
+ computer on the VPN needs its own. If left empty, a new address is made
+ up at each start."

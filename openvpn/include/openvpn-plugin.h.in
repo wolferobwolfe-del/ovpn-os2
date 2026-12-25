@@ -155,10 +155,20 @@ typedef void *openvpn_plugin_handle_t;
 /*
  * For Windows (needs to be modified for MSVC)
  */
-#if defined(_WIN32) && !defined(OPENVPN_PLUGIN_H)
+#if (defined(_WIN32) || defined(__OS2__)) && !defined(OPENVPN_PLUGIN_H)
 #define OPENVPN_EXPORT __declspec(dllexport)
 #else
 #define OPENVPN_EXPORT
+#endif
+
+/*
+ * OS/2: plug-ins use the __cdecl convention in both directions, which gcc also
+ * uses.  With Open Watcom, compile the plug-in with -ecc.
+ */
+#ifdef __OS2__
+#define OPENVPN_PLUGIN_CALL __cdecl
+#else
+#define OPENVPN_PLUGIN_CALL
 #endif
 
 /*
@@ -171,7 +181,7 @@ typedef void *openvpn_plugin_handle_t;
  * We are compiling OpenVPN.
  */
 #define OPENVPN_PLUGIN_DEF        typedef
-#define OPENVPN_PLUGIN_FUNC(name) (*name)
+#define OPENVPN_PLUGIN_FUNC(name) (OPENVPN_PLUGIN_CALL *name)
 
 #else  /* ifdef OPENVPN_PLUGIN_H */
 
@@ -179,7 +189,7 @@ typedef void *openvpn_plugin_handle_t;
  * We are compiling plugin.
  */
 #define OPENVPN_PLUGIN_DEF        OPENVPN_EXPORT
-#define OPENVPN_PLUGIN_FUNC(name) name
+#define OPENVPN_PLUGIN_FUNC(name) OPENVPN_PLUGIN_CALL name
 
 #endif
 
@@ -254,11 +264,11 @@ typedef enum
 #define _ovpn_chk_fmt(a, b)
 #endif
 
-typedef void (*plugin_log_t)(openvpn_plugin_log_flags_t flags,
+typedef void (OPENVPN_PLUGIN_CALL *plugin_log_t)(openvpn_plugin_log_flags_t flags,
                              const char *plugin_name,
                              const char *format, ...) _ovpn_chk_fmt (3, 4);
 
-typedef void (*plugin_vlog_t)(openvpn_plugin_log_flags_t flags,
+typedef void (OPENVPN_PLUGIN_CALL *plugin_vlog_t)(openvpn_plugin_log_flags_t flags,
                               const char *plugin_name,
                               const char *format,
                               va_list arglist) _ovpn_chk_fmt (3, 0);
@@ -271,7 +281,7 @@ typedef void (*plugin_vlog_t)(openvpn_plugin_log_flags_t flags,
  *  @param len    Length of data, in bytes
  *
  */
-typedef void (*plugin_secure_memzero_t)(void *data, size_t len);
+typedef void (OPENVPN_PLUGIN_CALL *plugin_secure_memzero_t)(void *data, size_t len);
 
 /**
  *  Export of openvpn_base64_encode() to be used inside plug-ins
@@ -285,7 +295,7 @@ typedef void (*plugin_secure_memzero_t)(void *data, size_t len);
  *  @return int   Returns the length of the buffer created, or -1 on error.
  *
  */
-typedef int (*plugin_base64_encode_t)(const void *data, int size, char **str);
+typedef int (OPENVPN_PLUGIN_CALL *plugin_base64_encode_t)(const void *data, int size, char **str);
 
 /**
  *  Export of openvpn_base64_decode() to be used inside plug-ins
@@ -298,7 +308,7 @@ typedef int (*plugin_base64_encode_t)(const void *data, int size, char **str);
  *                if the destination buffer is too small.
  *
  */
-typedef int (*plugin_base64_decode_t)(const char *str, void *data, int size);
+typedef int (OPENVPN_PLUGIN_CALL *plugin_base64_decode_t)(const char *str, void *data, int size);
 
 
 /**

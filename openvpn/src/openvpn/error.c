@@ -457,7 +457,7 @@ open_syslog(const char *pgmname, bool stdio_to_null)
             }
         }
     }
-#else /* if SYSLOG_CAPABILITY */
+#elif !defined(TARGET_OS2) /* warns later, and only without --log */
     msg(M_WARN,
         "Warning on use of --daemon: this operating system lacks daemon logging features, therefore when I become a daemon, I won't be able to log status or error messages");
 #endif
@@ -557,6 +557,13 @@ redirect_stdout_stderr(const char *file, bool append)
 #elif defined(HAVE_DUP2)
     if (!std_redir)
     {
+#ifdef TARGET_OS2
+        if (ovpn_os2_is_daemon())
+        {
+            std_redir = true; /* already done by the copy that started this one */
+            return;
+        }
+#endif
         int out = open(file, O_CREAT | O_WRONLY | (append ? O_APPEND : O_TRUNC), S_IRUSR | S_IWUSR);
 
         if (out < 0)

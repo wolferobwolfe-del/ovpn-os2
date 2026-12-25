@@ -11,27 +11,60 @@ cross-compiled from Windows with Open Watcom C 2.0.
 |---|---|
 | `openvpn/` | OpenVPN v2.7.10, with the changes in `patches/openvpn-2.7.10-os2.patch` applied |
 | `mbedtls/` | Mbed TLS v3.6.8, with `patches/mbedtls-3.6.8-os2.patch` applied |
-| `os2/` | The OS/2 layer: sockets, name lookup, signals, processes, TAP client, entropy |
+| `os2/` | The OS/2 layer: sockets, name lookup, signals, processes, plug-ins, TAP client, entropy |
+| `driver/` | The virtual network driver, with a test of its logic that runs on Windows |
+| `lzo/`, `lz4/` | The needed parts of LZO 2.10 and LZ4 1.10.0, unchanged |
+| `testkit/`, `mkkit.ps1` | Test checklist, script and configurations; packs `dist/ovpnos2.zip` |
 | `makefile`, `build.cmd` | Build with `build.cmd`; clean with `build.cmd clean` |
-| `openvpn.exe` | The result: 32-bit LX executable |
+| `openvpn.exe`, `ovpntap.os2` | The results: 32-bit LX program and 16-bit driver |
 
 ## Requirements on OS/2
 
 - TCP/IP 4.1 or later (`TCPIP32.DLL`), and `ifconfig.exe` and `route.exe` on the `PATH`.
-- The OpenVPN TAP driver (`OVPNET$`), installed through MPTS. It is a separate package,
-  distributed with the older OS/2 builds of OpenVPN, and is not included here.
+- A virtual network driver for the tunnel, installed through MPTS: `ovpntap.os2` from this
+  repository, or the older `OPENVPN.SYS` (see "The driver"). Not needed with `dev null`.
 - A Pentium or later CPU.
 
-## Limits
+## The driver
 
-- `dev tap` only. The driver has no layer 3 mode, so `dev tun` servers do not work.
-- `dev-node lanN` is required and names the interface bound to the TAP driver.
-- IPv4 transport only; the OS/2 stack has no IPv6.
-- No plugins, PKCS#11, LZO/LZ4, `--multihome`, `--port-share`, `--user`/`--group` or `--daemon`.
-  Use `detach openvpn ...` in place of `--daemon`.
-- Script arguments containing `"` or `%` are refused for `.cmd` scripts, because CMD.EXE cannot
-  quote them safely.
+`ovpntap.os2` is an NDIS 2 network driver written for this port. **It has never been loaded on
+OS/2.** It runs in the kernel, so a bug can stop the system from booting: try it on a test system
+first, and see `testkit/checklst.txt` for how to install and disable it.
+
+It has the interface of the 2006 "OpenVPN Virtual Net Driver" by Pavel Shtemenko (`OPENVPN.SYS`,
+device `OVPNET$`), whose source was never published and whose terms do not clearly allow
+redistribution. That driver is in `OpenVPN_4-00.zip` at http://hobbesarchive.com. `openvpn.exe`
+should work with either; install only one. The NDIS framework follows
+[nveth](https://github.com/OS2World/DRV-NVeth) by nickk (GPL v2 or later).
+
+## How features work on OS/2
+
+- **`dev tun`**: the adapter is always Ethernet, so `os2/tun_eth.c` adds and removes the Ethernet
+  header and answers ARP requests for every address except our own. IPv4 only. With `topology
+  net30` or `p2p`, the interface gets the smallest netmask that covers both ends.
+- **`dev-node lanN`**: optional with `ovpntap.os2`, required with `OPENVPN.SYS`.
+- **`--daemon`**: there is no `fork()`, so the program starts itself again in the background with
+  the same command line. Use `--log`, and take passwords from files or the management interface:
+  the background copy cannot ask.
+- **`--port-share`**: the proxy is a second `openvpn.exe` process.
+- **`--multihome`**: servers only. Listens on each local address with its own socket, using the
+  addresses present at startup. `same-interface` has no effect.
+- **`--plugin`**: a 32-bit OS/2 DLL that exports the usual functions with the `__cdecl`
+  convention. With Open Watcom, compile with `-ecc -dENABLE_CRYPTO_MBEDTLS`. The bundled
+  auth-pam and down-root plug-ins are Unix-only.
+- **`comp-lzo`, `compress lz4`**: like every OpenVPN 2.7, it can receive compressed packets but
+  never sends any.
 - Ctrl-C and Ctrl-Break shut down cleanly.
+
+## Remaining limits
+
+- No IPv6, inside or outside the tunnel: the OS/2 TCP/IP stack has none.
+- No `--user`, `--group` or `--chroot`: OS/2 is a single-user system without them.
+- No PKCS#11 smart cards: it needs pkcs11-helper and a token driver, and no OS/2 token driver is
+  known.
+- Script arguments containing `"` or `%` are refused for `.cmd` scripts. They can come from the
+  other side (certificate names), and CMD.EXE has no safe way to quote them. Programs that are not
+  `.cmd` files, such as `perl.exe script.pl`, get them unchanged.
 
 ## Random numbers
 
@@ -43,16 +76,25 @@ long-lived keys on another system in that case.
 ## What has been tested
 
 OS/2 itself was not available, so the compiled OS/2 object files were linked, unchanged, with
-`tests/shim_nt.c`, which maps the OS/2 socket and `Dos*` calls to Windows. That build passes:
+`tests/shim_nt.c`, which maps the OS/2 socket and `Dos*` calls to Windows and imitates the TAP
+device with a small IP stack behind it. That build passes:
 
 - OpenVPN's `--test-crypto`, and key generation
 - Tunnels between two instances (`--dev null`): UDP with TLS 1.3, TCP with TLS 1.3, UDP with TLS 1.2
 - Certificate checks, key renegotiation, and script arguments with spaces and `&`
+- `dev tun` (subnet and point-to-point) and `dev tap` between two instances, with numbered packets
+  of 20 to 1500 bytes checked at the other end
+- `--plugin` with the `simple` sample (right and wrong password), `--multihome`, `--daemon`, and
+  `--port-share` with six web downloads at once beside a VPN client
+- LZO and LZ4: 20,000 round trips, and damaged data without overruns
+
+The driver's logic passes 469 checks in `driver/taptest.c`, compiled for Windows with the kernel
+services imitated (`wmake test` in `driver/`).
 
 Separately, the 29 mbedTLS self-tests that were run pass with the same compiler options.
 
-**Not tested, because it needs a real OS/2 system:** loading `openvpn.exe`, the TAP driver and
-moving actual network traffic, `ifconfig`/`route` calls, default gateway detection, host name
+**Not tested, because it needs a real OS/2 system:** loading `openvpn.exe`, loading
+the driver, moving actual network traffic, `ifconfig`/`route` calls, default gateway detection, host name
 lookup, Ctrl-C handling, and the quality of the timing-based entropy.
 
 The TAP device name and IOCTLs follow the published OS/2 patch for OpenVPN 2.2.2
@@ -61,4 +103,4 @@ The TAP device name and IOCTLs follow the published OS/2 patch for OpenVPN 2.2.2
 ## Licence
 
 OpenVPN is GPL v2 (`openvpn/COPYING`); Mbed TLS is Apache 2.0 or GPL v2 or later
-(`mbedtls/LICENSE`).
+(`mbedtls/LICENSE`); the driver and LZO are GPL v2 or later; LZ4 is BSD (`lz4/LICENSE`).

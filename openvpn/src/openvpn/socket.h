@@ -209,6 +209,7 @@ struct link_socket
 #define SF_USE_IP_PKTINFO    (1 << 0)
 #define SF_TCP_NODELAY       (1 << 1) /* unused: flag always enabled */
 #define SF_PORT_SHARE        (1 << 2)
+#define SF_OS2_GIVEN_AWAY    (1 << 30) /* the port-share process owns the socket now */
 #define SF_HOST_RANDOMIZE    (1 << 3)
 #define SF_GETADDRINFO_DGRAM (1 << 4)
 #define SF_DCO_WIN           (1 << 5)

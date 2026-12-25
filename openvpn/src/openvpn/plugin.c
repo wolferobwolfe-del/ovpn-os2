@@ -376,7 +376,7 @@ plugin_init_item(struct plugin *p, const struct plugin_option *o)
     gc_free(&gc);
 }
 
-static void
+static void OPENVPN_PLUGIN_CALL
 plugin_vlog(openvpn_plugin_log_flags_t flags, const char *name, const char *format, va_list arglist)
 {
     unsigned int msg_flags = 0;
@@ -435,7 +435,7 @@ plugin_vlog(openvpn_plugin_log_flags_t flags, const char *name, const char *form
     }
 }
 
-static void
+static void OPENVPN_PLUGIN_CALL
 plugin_log(openvpn_plugin_log_flags_t flags, const char *name, const char *format, ...)
 {
     va_list arglist;
@@ -444,12 +444,36 @@ plugin_log(openvpn_plugin_log_flags_t flags, const char *name, const char *forma
     va_end(arglist);
 }
 
+#ifdef TARGET_OS2 /* the plug-in calling convention is not the compiler default */
+static void OPENVPN_PLUGIN_CALL
+plugin_secure_memzero(void *data, size_t len)
+{
+    secure_memzero(data, len);
+}
+
+static int OPENVPN_PLUGIN_CALL
+plugin_base64_encode(const void *data, int size, char **str)
+{
+    return openvpn_base64_encode(data, size, str);
+}
+
+static int OPENVPN_PLUGIN_CALL
+plugin_base64_decode(const char *str, void *data, int size)
+{
+    return openvpn_base64_decode(str, data, size);
+}
+#else
+#define plugin_secure_memzero secure_memzero
+#define plugin_base64_encode  openvpn_base64_encode
+#define plugin_base64_decode  openvpn_base64_decode
+#endif
+
 static struct openvpn_plugin_callbacks callbacks = {
     plugin_log,
     plugin_vlog,
-    secure_memzero,        /* plugin_secure_memzero */
-    openvpn_base64_encode, /* plugin_base64_encode */
-    openvpn_base64_decode, /* plugin_base64_decode */
+    plugin_secure_memzero,
+    plugin_base64_encode,
+    plugin_base64_decode,
 };
 
 
@@ -488,15 +512,19 @@ plugin_open_item(struct plugin *p, const struct plugin_option *o,
          */
         if (p->open3)
         {
-            struct openvpn_plugin_args_open_in args = { p->plugin_type_mask,
-                                                        (const char **const)o->argv,
-                                                        (const char **const)envp,
-                                                        &callbacks,
-                                                        SSLAPI,
-                                                        PACKAGE_VERSION,
-                                                        OPENVPN_VERSION_MAJOR,
-                                                        OPENVPN_VERSION_MINOR,
-                                                        _OPENVPN_PATCH_LEVEL };
+            struct openvpn_plugin_args_open_in args;
+
+            /* some members are const, and C90-style compilers want constant initializers */
+            CLEAR(args);
+            *(int *)&args.type_mask = p->plugin_type_mask;
+            *(const char ***)&args.argv = (const char **)o->argv;
+            *(const char ***)&args.envp = (const char **)envp;
+            args.callbacks = &callbacks;
+            *(ovpnSSLAPI *)&args.ssl_api = SSLAPI;
+            args.ovpn_version = PACKAGE_VERSION;
+            *(unsigned int *)&args.ovpn_version_major = OPENVPN_VERSION_MAJOR;
+            *(unsigned int *)&args.ovpn_version_minor = OPENVPN_VERSION_MINOR;
+            *(const char **)&args.ovpn_version_patch = _OPENVPN_PATCH_LEVEL;
             struct openvpn_plugin_args_open_return retargs;
 
             CLEAR(retargs);
@@ -571,13 +599,16 @@ plugin_call_item(const struct plugin *p, void *per_client_context, const int typ
          */
         if (p->func3)
         {
-            struct openvpn_plugin_args_func_in args = { type,
-                                                        (const char **const)a.argv,
-                                                        (const char **const)envp,
-                                                        p->plugin_handle,
-                                                        per_client_context,
-                                                        (current_cert ? certdepth : -1),
-                                                        current_cert };
+            struct openvpn_plugin_args_func_in args;
+
+            CLEAR(args);
+            *(int *)&args.type = type;
+            *(const char ***)&args.argv = (const char **)a.argv;
+            *(const char ***)&args.envp = (const char **)envp;
+            args.handle = p->plugin_handle;
+            args.per_client_context = per_client_context;
+            args.current_cert_depth = current_cert ? certdepth : -1;
+            args.current_cert = current_cert;
 
             struct openvpn_plugin_args_func_return retargs;
 

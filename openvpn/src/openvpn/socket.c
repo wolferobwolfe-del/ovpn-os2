@@ -1792,6 +1792,13 @@ link_socket_close(struct link_socket *sock)
 #ifdef _WIN32
             close_net_event_win32(&sock->listen_handle, sock->sd, 0);
 #endif
+#ifdef TARGET_OS2
+            if (sock->sockflags & SF_OS2_GIVEN_AWAY)
+            {
+                removesocketfromlist(sock->sd);
+            }
+            else
+#endif
             if (!gremlin)
             {
                 msg(D_LOW, "TCP/UDP: Closing socket");

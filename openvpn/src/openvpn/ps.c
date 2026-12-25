@@ -33,6 +33,9 @@
 #include "fdmisc.h"
 #include "crypto.h"
 #include "ps.h"
+#ifdef TARGET_OS2
+#include <process.h>
+#endif
 
 #include "memdbg.h"
 
@@ -84,6 +87,7 @@ close_socket_if_defined(const socket_descriptor_t sd)
     }
 }
 
+#ifndef TARGET_OS2
 /*
  * Close most of parent's fds.
  * Keep stdin/stdout/stderr, plus one
@@ -107,6 +111,7 @@ close_fds_except(int keep)
         }
     }
 }
+#endif /* ifndef TARGET_OS2 */
 
 /*
  * Usually we ignore signals, because our parent will
@@ -124,6 +129,7 @@ set_signals(void)
     signal(SIGPIPE, SIG_IGN);
 }
 
+#ifndef TARGET_OS2
 /*
  * Socket read/write functions.
  */
@@ -237,6 +243,90 @@ port_share_sendmsg(const socket_descriptor_t sd, const char command, const struc
         free(mesg.msg_control);
     }
 }
+
+#else /* ifndef TARGET_OS2 */
+
+/*
+ * OS/2 has no fork(), but its socket numbers are the same in every process.
+ * So the background process is this program started again (port_share_child),
+ * and a socket is handed over by sending its number.  addsockettolist() and
+ * removesocketfromlist() only decide which process closes it on exit.
+ */
+#define PS_OS2_MAX_HEAD 65536
+
+struct ps_os2_message
+{
+    int command;
+    int sd;
+    int len; /* bytes that follow */
+};
+
+struct ps_os2_init
+{
+    struct openvpn_sockaddr hostaddr;
+    int max_initial_buf;
+    int verb;
+    char journal_dir[PATH_MAX]; /* "" for none */
+};
+
+static int
+send_control(const socket_descriptor_t fd, int code)
+{
+    struct ps_os2_message m = { 0, SOCKET_UNDEFINED, 0 };
+    m.command = code;
+    return send(fd, &m, sizeof(m), 0) == sizeof(m) ? 1 : -1;
+}
+
+static bool
+ps_os2_recv_all(const socket_descriptor_t fd, void *data, int len)
+{
+    char *p = data;
+    while (len > 0)
+    {
+        const ssize_t n = recv(fd, p, len, 0);
+        if (n <= 0)
+        {
+            return false;
+        }
+        p += n;
+        len -= (int)n;
+    }
+    return true;
+}
+
+static void
+port_share_sendmsg(const socket_descriptor_t sd, const char command, const struct buffer *head,
+                   const socket_descriptor_t sd_send)
+{
+    if (socket_defined(sd))
+    {
+        struct ps_os2_message m;
+        struct buffer out;
+
+        m.command = command;
+        m.sd = sd_send;
+        m.len = head ? BLEN(head) : 0;
+        out = alloc_buf(sizeof(m) + m.len);
+
+        buf_write(&out, &m, sizeof(m));
+        if (m.len)
+        {
+            buf_write(&out, BPTR(head), m.len);
+        }
+        if (send(sd, BPTR(&out), BLEN(&out), 0) != BLEN(&out))
+        {
+            msg(M_WARN | M_ERRNO,
+                "PORT SHARE: send failed -- unable to communicate with background process (%d,%d)",
+                sd, sd_send);
+            if (command == COMMAND_REDIRECT)
+            {
+                openvpn_close_socket(sd_send); /* the caller has given it away */
+            }
+        }
+        free_buf(&out);
+    }
+}
+#endif /* ifndef TARGET_OS2 */
 
 static void
 proxy_entry_close_sd(struct proxy_connection *pc, struct event_set *es)
@@ -485,6 +575,32 @@ control_message_from_parent(const socket_descriptor_t sd_control, struct proxy_c
 {
     /* this buffer needs to be large enough to handle the largest buffer
      * that might be returned by the link_socket_read call in read_incoming_link. */
+#ifdef TARGET_OS2
+    struct ps_os2_message m;
+    struct buffer buf;
+    bool ret = true;
+
+    if (!ps_os2_recv_all(sd_control, &m, sizeof(m)) || m.command == COMMAND_EXIT
+        || m.command != COMMAND_REDIRECT || m.len < 0 || m.len > PS_OS2_MAX_HEAD)
+    {
+        return false; /* told to exit, or the main process is gone */
+    }
+    buf = alloc_buf(max_int(m.len, max_initial_buf));
+    addsockettolist(m.sd);
+    if (!ps_os2_recv_all(sd_control, BPTR(&buf), m.len))
+    {
+        ret = false;
+    }
+    buf.len = m.len;
+    if (ret && proxy_entry_new(list, es, server_addr, m.sd, &buf, journal_dir))
+    {
+        CLEAR(buf); /* we gave the buffer to proxy_entry_new */
+    }
+    else
+    {
+        openvpn_close_socket(m.sd);
+    }
+#else /* ifdef TARGET_OS2 */
     struct buffer buf = alloc_buf(max_initial_buf);
 
     struct msghdr mesg;
@@ -550,6 +666,7 @@ control_message_from_parent(const socket_descriptor_t sd_control, struct proxy_c
         }
     }
     free(mesg.msg_control);
+#endif /* ifdef TARGET_OS2 */
     free_buf(&buf);
     return ret;
 }
@@ -824,6 +941,54 @@ port_share_open(const char *host, const char *port, const int max_initial_buf,
         gc_free(&gc);
     }
 
+#ifdef TARGET_OS2
+    {
+        char exe[_MAX_PATH], num[16];
+        char *args[4];
+        struct ps_os2_init init;
+        struct ps_os2_message m;
+        struct timeval tv = { 15, 0 };
+        fd_set fds;
+        int pid;
+
+        CLEAR(init);
+        init.hostaddr = hostaddr;
+        init.max_initial_buf = max_initial_buf;
+        init.verb = get_debug_level();
+        if (journal_dir)
+        {
+            strncpynt(init.journal_dir, journal_dir, sizeof(init.journal_dir));
+        }
+
+        if (!ovpn_os2_socketpair(fd))
+        {
+            msg(M_WARN, "PORT SHARE: cannot create a local socket pair");
+            goto error;
+        }
+        args[0] = exe;
+        args[1] = "--os2-port-share";
+        args[2] = num;
+        args[3] = NULL;
+        _cmdname(exe);
+        snprintf(num, sizeof(num), "%d", (int)fd[1]);
+        pid = ovpn_os2_spawn(args, NULL, true);
+        FD_ZERO(&fds);
+        openvpn_fd_set(fd[0], &fds);
+        if (pid == -1 || send(fd[0], &init, sizeof(init), 0) != sizeof(init)
+            || select(fd[0] + 1, &fds, NULL, NULL, &tv) != 1
+            || !ps_os2_recv_all(fd[0], &m, sizeof(m)) || m.command != RESPONSE_INIT_SUCCEEDED)
+        {
+            msg(M_WARN | M_ERRNO, "PORT SHARE: the background process did not start");
+            openvpn_close_socket(fd[0]);
+            openvpn_close_socket(fd[1]);
+            goto error;
+        }
+        removesocketfromlist(fd[1]); /* the background process has it */
+        ps->background_pid = pid;
+        ps->foreground_fd = fd[0];
+        return ps;
+    }
+#else /* ifdef TARGET_OS2 */
     /*
      * Make a socket for foreground and background processes
      * to communicate.
@@ -905,11 +1070,38 @@ port_share_open(const char *host, const char *port, const int max_initial_buf,
         exit(0);
         return NULL; /* NOTREACHED */
     }
+#endif /* ifdef TARGET_OS2 */
 
 error:
     port_share_close(ps);
     return NULL;
 }
+
+#ifdef TARGET_OS2
+/*
+ * The background process: main() comes here for --os2-port-share.
+ */
+int
+port_share_child(int sd)
+{
+    struct ps_os2_init init;
+
+    addsockettolist(sd);
+    error_reset();
+    update_time();
+    if (!ps_os2_recv_all(sd, &init, sizeof(init)))
+    {
+        return 1;
+    }
+    set_debug_level(init.verb, SDL_CONSTRAIN);
+    set_signals();
+    msg_forked();
+    port_share_proxy(init.hostaddr, sd, init.max_initial_buf,
+                     init.journal_dir[0] ? init.journal_dir : NULL);
+    openvpn_close_socket(sd);
+    return 0;
+}
+#endif /* ifdef TARGET_OS2 */
 
 void
 port_share_close(struct port_share *ps)

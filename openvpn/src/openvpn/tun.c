@@ -1549,6 +1549,17 @@ do_ifconfig_ipv4(struct tuntap *tt, const char *ifname, int tun_mtu, const struc
     openvpn_execve_check(&argv, es, S_FATAL, "Haiku ifconfig failed");
 #elif defined(TARGET_OS2)
     /* example: ifconfig lan1 10.8.0.2 netmask 255.255.255.0 mtu 1500 up */
+    if (tun_p2p)
+    {
+        /* the adapter is Ethernet: put both ends on one small subnet */
+        in_addr_t mask = tun_eth_p2p_mask(tt->local, tt->remote_netmask);
+        if (!mask)
+        {
+            msg(M_FATAL, "%s and %s are too far apart for an OS/2 interface: use --topology subnet",
+                ifconfig_local, ifconfig_remote_netmask);
+        }
+        ifconfig_remote_netmask = print_in_addr_t(mask, 0, &gc);
+    }
     argv_printf(&argv, "%s %s %s netmask %s mtu %d up", IFCONFIG_PATH, ifname, ifconfig_local,
                 ifconfig_remote_netmask, tun_mtu);
 
@@ -6305,22 +6316,30 @@ open_tun(const char *dev, const char *dev_type, const char *dev_node, struct tun
 {
     unsigned long rc = 0;
 
-    if (tt->type != DEV_TYPE_TAP)
+    char iface[16];
+
+    if (tt->type != DEV_TYPE_TAP && tt->type != DEV_TYPE_TUN)
     {
-        msg(M_FATAL, "The OS/2 driver only supports bridged devices: use --dev tap on both ends");
+        msg(M_FATAL, "Use --dev tun or --dev tap");
     }
-    if (!dev_node)
-    {
-        msg(M_FATAL, "Use --dev-node lanN to name the TCP/IP interface MPTS bound to the TAP driver");
-    }
-    tt->fd = ovpn_os2_tap_open(&rc);
+    tt->fd = ovpn_os2_tap_open(tt->type == DEV_TYPE_TUN, iface, &rc);
     if (tt->fd < 0)
     {
         msg(M_FATAL, "Cannot open TAP driver OVPNET$ (OS/2 error %lu): is it installed?", rc);
     }
+    if (!dev_node && !iface[0])
+    {
+        msg(M_FATAL, "Use --dev-node lanN to name the TCP/IP interface MPTS bound to the TAP driver");
+    }
+    if (dev_node && iface[0] && stricmp(dev_node, iface))
+    {
+        msg(M_WARN, "WARNING: --dev-node is %s, but TCP/IP seems to use %s for the TAP driver",
+            dev_node, iface);
+    }
     set_nonblock(tt->fd);
-    tt->actual_name = string_alloc(dev_node, NULL);
-    msg(M_INFO, "TAP device OVPNET$ opened as %s", tt->actual_name);
+    tt->actual_name = string_alloc(dev_node ? dev_node : iface, NULL);
+    msg(M_INFO, "TAP device OVPNET$ opened as %s%s", tt->actual_name,
+        tt->type == DEV_TYPE_TUN ? " (dev tun over Ethernet)" : "");
 }
 
 void

@@ -969,6 +969,9 @@ read_incoming_link(struct context *c, struct link_socket *sock)
             const struct buffer *fbuf = socket_foreign_protocol_head(sock);
             const int sd = socket_foreign_protocol_sd(sock);
             port_share_redirect(port_share, fbuf, sd);
+#ifdef TARGET_OS2
+            sock->sockflags |= SF_OS2_GIVEN_AWAY;
+#endif
             register_signal(c->sig, SIGTERM, "port-share-redirect");
         }
         else

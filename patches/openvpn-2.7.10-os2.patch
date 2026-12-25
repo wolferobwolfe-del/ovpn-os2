@@ -1,3 +1,90 @@
+diff --git a/include/openvpn-plugin.h.in b/include/openvpn-plugin.h.in
+index dde5dea..439f4a8 100644
+--- a/include/openvpn-plugin.h.in
++++ b/include/openvpn-plugin.h.in
+@@ -155,12 +155,22 @@ typedef void *openvpn_plugin_handle_t;
+ /*
+  * For Windows (needs to be modified for MSVC)
+  */
+-#if defined(_WIN32) && !defined(OPENVPN_PLUGIN_H)
++#if (defined(_WIN32) || defined(__OS2__)) && !defined(OPENVPN_PLUGIN_H)
+ #define OPENVPN_EXPORT __declspec(dllexport)
+ #else
+ #define OPENVPN_EXPORT
+ #endif
+ 
++/*
++ * OS/2: plug-ins use the __cdecl convention in both directions, which gcc also
++ * uses.  With Open Watcom, compile the plug-in with -ecc.
++ */
++#ifdef __OS2__
++#define OPENVPN_PLUGIN_CALL __cdecl
++#else
++#define OPENVPN_PLUGIN_CALL
++#endif
++
+ /*
+  * If OPENVPN_PLUGIN_H is defined, we know that we are being
+  * included in an OpenVPN compile, rather than a plugin compile.
+@@ -171,7 +181,7 @@ typedef void *openvpn_plugin_handle_t;
+  * We are compiling OpenVPN.
+  */
+ #define OPENVPN_PLUGIN_DEF        typedef
+-#define OPENVPN_PLUGIN_FUNC(name) (*name)
++#define OPENVPN_PLUGIN_FUNC(name) (OPENVPN_PLUGIN_CALL *name)
+ 
+ #else  /* ifdef OPENVPN_PLUGIN_H */
+ 
+@@ -179,7 +189,7 @@ typedef void *openvpn_plugin_handle_t;
+  * We are compiling plugin.
+  */
+ #define OPENVPN_PLUGIN_DEF        OPENVPN_EXPORT
+-#define OPENVPN_PLUGIN_FUNC(name) name
++#define OPENVPN_PLUGIN_FUNC(name) OPENVPN_PLUGIN_CALL name
+ 
+ #endif
+ 
+@@ -254,11 +264,11 @@ typedef enum
+ #define _ovpn_chk_fmt(a, b)
+ #endif
+ 
+-typedef void (*plugin_log_t)(openvpn_plugin_log_flags_t flags,
++typedef void (OPENVPN_PLUGIN_CALL *plugin_log_t)(openvpn_plugin_log_flags_t flags,
+                              const char *plugin_name,
+                              const char *format, ...) _ovpn_chk_fmt (3, 4);
+ 
+-typedef void (*plugin_vlog_t)(openvpn_plugin_log_flags_t flags,
++typedef void (OPENVPN_PLUGIN_CALL *plugin_vlog_t)(openvpn_plugin_log_flags_t flags,
+                               const char *plugin_name,
+                               const char *format,
+                               va_list arglist) _ovpn_chk_fmt (3, 0);
+@@ -271,7 +281,7 @@ typedef void (*plugin_vlog_t)(openvpn_plugin_log_flags_t flags,
+  *  @param len    Length of data, in bytes
+  *
+  */
+-typedef void (*plugin_secure_memzero_t)(void *data, size_t len);
++typedef void (OPENVPN_PLUGIN_CALL *plugin_secure_memzero_t)(void *data, size_t len);
+ 
+ /**
+  *  Export of openvpn_base64_encode() to be used inside plug-ins
+@@ -285,7 +295,7 @@ typedef void (*plugin_secure_memzero_t)(void *data, size_t len);
+  *  @return int   Returns the length of the buffer created, or -1 on error.
+  *
+  */
+-typedef int (*plugin_base64_encode_t)(const void *data, int size, char **str);
++typedef int (OPENVPN_PLUGIN_CALL *plugin_base64_encode_t)(const void *data, int size, char **str);
+ 
+ /**
+  *  Export of openvpn_base64_decode() to be used inside plug-ins
+@@ -298,7 +308,7 @@ typedef int (*plugin_base64_encode_t)(const void *data, int size, char **str);
+  *                if the destination buffer is too small.
+  *
+  */
+-typedef int (*plugin_base64_decode_t)(const char *str, void *data, int size);
++typedef int (OPENVPN_PLUGIN_CALL *plugin_base64_decode_t)(const char *str, void *data, int size);
+ 
+ 
+ /**
 diff --git a/src/openvpn/buffer.h b/src/openvpn/buffer.h
 index 8cfc036..15b64bd 100644
 --- a/src/openvpn/buffer.h
@@ -97,6 +184,33 @@ index c4068b8..f7dc394 100644
  
      gc_free(&gc);
      msg(M_INFO, "dns %s command exited with status %d", up ? "up" : "down", status);
+diff --git a/src/openvpn/error.c b/src/openvpn/error.c
+index bc8cc98..4f6c7e8 100644
+--- a/src/openvpn/error.c
++++ b/src/openvpn/error.c
+@@ -457,7 +457,7 @@ open_syslog(const char *pgmname, bool stdio_to_null)
+             }
+         }
+     }
+-#else /* if SYSLOG_CAPABILITY */
++#elif !defined(TARGET_OS2) /* warns later, and only without --log */
+     msg(M_WARN,
+         "Warning on use of --daemon: this operating system lacks daemon logging features, therefore when I become a daemon, I won't be able to log status or error messages");
+ #endif
+@@ -557,6 +557,13 @@ redirect_stdout_stderr(const char *file, bool append)
+ #elif defined(HAVE_DUP2)
+     if (!std_redir)
+     {
++#ifdef TARGET_OS2
++        if (ovpn_os2_is_daemon())
++        {
++            std_redir = true; /* already done by the copy that started this one */
++            return;
++        }
++#endif
+         int out = open(file, O_CREAT | O_WRONLY | (append ? O_APPEND : O_TRUNC), S_IRUSR | S_IWUSR);
+ 
+         if (out < 0)
 diff --git a/src/openvpn/event.c b/src/openvpn/event.c
 index 9e17807..8b3f107 100644
 --- a/src/openvpn/event.c
@@ -182,11 +296,50 @@ index eac8075..d70f1d8 100644
      ASSERT(fd >= 0 && fd < FD_SETSIZE);
  #endif
      FD_SET(fd, setp);
+diff --git a/src/openvpn/forward.c b/src/openvpn/forward.c
+index 6235d0d..e340bef 100644
+--- a/src/openvpn/forward.c
++++ b/src/openvpn/forward.c
+@@ -969,6 +969,9 @@ read_incoming_link(struct context *c, struct link_socket *sock)
+             const struct buffer *fbuf = socket_foreign_protocol_head(sock);
+             const int sd = socket_foreign_protocol_sd(sock);
+             port_share_redirect(port_share, fbuf, sd);
++#ifdef TARGET_OS2
++            sock->sockflags |= SF_OS2_GIVEN_AWAY;
++#endif
+             register_signal(c->sig, SIGTERM, "port-share-redirect");
+         }
+         else
+diff --git a/src/openvpn/init.c b/src/openvpn/init.c
+index e88327f..5945b16 100644
+--- a/src/openvpn/init.c
++++ b/src/openvpn/init.c
+@@ -1160,6 +1160,12 @@ possibly_become_daemon(const struct options *options)
+     if (options->daemon)
+     {
+         /* Don't chdir immediately, but the end of the init sequence, if needed */
++#ifdef TARGET_OS2
++        if (!options->log)
++        {
++            msg(M_WARN, "WARNING: --daemon without --log: messages will be lost");
++        }
++#endif
+ 
+ #if defined(__APPLE__) && defined(__clang__)
+ #pragma clang diagnostic push
 diff --git a/src/openvpn/openvpn.c b/src/openvpn/openvpn.c
-index 3a2a66a..f69d9ad 100644
+index 3a2a66a..727552a 100644
 --- a/src/openvpn/openvpn.c
 +++ b/src/openvpn/openvpn.c
-@@ -170,6 +170,14 @@ openvpn_main(int argc, char *argv[])
+@@ -31,6 +31,7 @@
+ #include "multi.h"
+ #include "win32.h"
+ #include "platform.h"
++#include "ps.h"
+ #include "string.h"
+ 
+ #include "memdbg.h"
+@@ -170,6 +171,18 @@ openvpn_main(int argc, char *argv[])
      c.first_time = true;
  
      /* initialize program-wide statics */
@@ -196,15 +349,54 @@ index 3a2a66a..f69d9ad 100644
 +        fprintf(stderr, "openvpn: TCP/IP is not running (sock_init failed)\n");
 +        return 1;
 +    }
++    if (argc == 3 && !strcmp(argv[1], "--os2-port-share"))
++    {
++        return port_share_child(atoi(argv[2])); /* started by port_share_open() */
++    }
 +#endif
 +
      if (init_static())
      {
          /*
+@@ -264,6 +277,15 @@ openvpn_main(int argc, char *argv[])
+                 break;
+             }
+ 
++#ifdef TARGET_OS2
++            /* There is no fork(): a daemon is a second copy, which has to read any
++             * password itself, so leave before asking. */
++            if (c.first_time)
++            {
++                c.did_we_daemonize = possibly_become_daemon(&c.options);
++            }
++#endif
++
+             /* Query passwords before becoming a daemon if we don't use the
+              * management interface to get them. */
+             if (!(c.options.management_flags & MF_QUERY_PASSWORDS))
+@@ -274,7 +296,9 @@ openvpn_main(int argc, char *argv[])
+             /* become a daemon if --daemon */
+             if (c.first_time)
+             {
++#ifndef TARGET_OS2
+                 c.did_we_daemonize = possibly_become_daemon(&c.options);
++#endif
+                 write_pid_file(c.options.writepid, c.options.chroot_dir);
+             }
+ 
 diff --git a/src/openvpn/options.c b/src/openvpn/options.c
-index 5992b11..851335a 100644
+index 5992b11..c3f700f 100644
 --- a/src/openvpn/options.c
 +++ b/src/openvpn/options.c
+@@ -285,7 +285,7 @@ static const char usage_message[] =
+     "--ping-timer-rem: Run the --ping-exit/--ping-restart timer only if we have a\n"
+     "                  remote address.\n"
+     "--ping n        : Ping remote once every n seconds over TCP/UDP port.\n"
+-#if ENABLE_IP_PKTINFO
++#if ENABLE_IP_PKTINFO || defined(TARGET_OS2)
+     "--multihome     : Configure a multi-homed UDP server.\n"
+ #endif
+     "--remap-usr1 s  : On SIGUSR1 signals, remap signal (s='SIGHUP' or 'SIGTERM').\n"
 @@ -909,7 +909,19 @@ init_options(struct options *o)
      o->tmp_dir = getenv("TMPDIR");
      if (!o->tmp_dir)
@@ -225,7 +417,61 @@ index 5992b11..851335a 100644
      }
  #endif /* _WIN32 */
      o->allow_recursive_routing = false;
-@@ -4070,7 +4082,7 @@ check_file_access(const int type, const char *file, const int mode, const char *
+@@ -3789,6 +3801,42 @@ helper_hashmap_sizes(struct options *o)
+     }
+ }
+ 
++#ifdef TARGET_OS2
++/*
++ * The stack cannot choose the source address of a UDP packet, so --multihome
++ * listens on each of the computer's addresses with a socket of its own.
++ */
++static void
++options_os2_multihome(struct options *o)
++{
++    uint32_t addr[64];
++    int n;
++
++    if (!o->os2_multihome || o->ce.local_list)
++    {
++        return; /* each --local address has its own socket already */
++    }
++    if (o->mode != MODE_SERVER)
++    {
++        msg(M_USAGE, "On OS/2, --multihome needs --mode server.  Use --local instead");
++    }
++    n = ovpn_os2_local_addrs(addr, SIZE(addr));
++    if (n <= 0)
++    {
++        msg(M_USAGE, "Cannot list the local addresses for --multihome.  Use one --local line for each");
++    }
++    for (int i = 0; i < n; ++i)
++    {
++        struct local_entry *e = alloc_local_entry(&o->ce, M_USAGE, &o->gc);
++        ASSERT(e);
++        e->local = print_in_addr_t(addr[i], 0, &o->gc);
++        e->port = o->ce.local_port;
++        e->proto = o->ce.proto;
++        msg(M_INFO, "multihome: listening on %s", e->local);
++    }
++}
++#endif /* ifdef TARGET_OS2 */
++
+ static void
+ options_postprocess_mutate(struct options *o, struct env_set *es)
+ {
+@@ -3846,6 +3894,10 @@ options_postprocess_mutate(struct options *o, struct env_set *es)
+         *ace = o->ce;
+     }
+ 
++#ifdef TARGET_OS2
++    options_os2_multihome(o);
++#endif
++
+     ASSERT(o->connection_list);
+     for (i = 0; i < o->connection_list->len; ++i)
+     {
+@@ -4070,7 +4122,7 @@ check_file_access(const int type, const char *file, const int mode, const char *
          {
              msg(M_WARN | M_ERRNO, "WARNING: cannot stat file '%s'", file);
          }
@@ -234,6 +480,34 @@ index 5992b11..851335a 100644
          else
          {
              if (st.st_mode & (S_IRWXG | S_IRWXO))
+@@ -6337,6 +6389,13 @@ add_option(struct options *options, char *p[], bool is_inline, const char *file,
+         VERIFY_PERMISSION(OPT_P_GENERAL);
+         options->mlock = true;
+     }
++#ifdef TARGET_OS2
++    else if (streq(p[0], "multihome") && !p[2])
++    {
++        VERIFY_PERMISSION(OPT_P_GENERAL);
++        options->os2_multihome = true;
++    }
++#endif
+ #if ENABLE_IP_PKTINFO
+     else if (streq(p[0], "multihome") && !p[2])
+     {
+diff --git a/src/openvpn/options.h b/src/openvpn/options.h
+index 852144d..b57ddeb 100644
+--- a/src/openvpn/options.h
++++ b/src/openvpn/options.h
+@@ -419,6 +419,9 @@ struct options
+ 
+     /* socket flags */
+     unsigned int sockflags;
++#ifdef TARGET_OS2
++    bool os2_multihome;
++#endif
+ 
+     /* route management */
+     const char *route_script;
 diff --git a/src/openvpn/platform.c b/src/openvpn/platform.c
 index 5f5fa6e..06fcec9 100644
 --- a/src/openvpn/platform.c
@@ -266,6 +540,401 @@ index 5f5fa6e..06fcec9 100644
  #else
          return c == '/';
  #endif
+diff --git a/src/openvpn/plugin.c b/src/openvpn/plugin.c
+index d97c8af..6ed0938 100644
+--- a/src/openvpn/plugin.c
++++ b/src/openvpn/plugin.c
+@@ -376,7 +376,7 @@ plugin_init_item(struct plugin *p, const struct plugin_option *o)
+     gc_free(&gc);
+ }
+ 
+-static void
++static void OPENVPN_PLUGIN_CALL
+ plugin_vlog(openvpn_plugin_log_flags_t flags, const char *name, const char *format, va_list arglist)
+ {
+     unsigned int msg_flags = 0;
+@@ -435,7 +435,7 @@ plugin_vlog(openvpn_plugin_log_flags_t flags, const char *name, const char *form
+     }
+ }
+ 
+-static void
++static void OPENVPN_PLUGIN_CALL
+ plugin_log(openvpn_plugin_log_flags_t flags, const char *name, const char *format, ...)
+ {
+     va_list arglist;
+@@ -444,12 +444,36 @@ plugin_log(openvpn_plugin_log_flags_t flags, const char *name, const char *forma
+     va_end(arglist);
+ }
+ 
++#ifdef TARGET_OS2 /* the plug-in calling convention is not the compiler default */
++static void OPENVPN_PLUGIN_CALL
++plugin_secure_memzero(void *data, size_t len)
++{
++    secure_memzero(data, len);
++}
++
++static int OPENVPN_PLUGIN_CALL
++plugin_base64_encode(const void *data, int size, char **str)
++{
++    return openvpn_base64_encode(data, size, str);
++}
++
++static int OPENVPN_PLUGIN_CALL
++plugin_base64_decode(const char *str, void *data, int size)
++{
++    return openvpn_base64_decode(str, data, size);
++}
++#else
++#define plugin_secure_memzero secure_memzero
++#define plugin_base64_encode  openvpn_base64_encode
++#define plugin_base64_decode  openvpn_base64_decode
++#endif
++
+ static struct openvpn_plugin_callbacks callbacks = {
+     plugin_log,
+     plugin_vlog,
+-    secure_memzero,        /* plugin_secure_memzero */
+-    openvpn_base64_encode, /* plugin_base64_encode */
+-    openvpn_base64_decode, /* plugin_base64_decode */
++    plugin_secure_memzero,
++    plugin_base64_encode,
++    plugin_base64_decode,
+ };
+ 
+ 
+@@ -488,15 +512,19 @@ plugin_open_item(struct plugin *p, const struct plugin_option *o,
+          */
+         if (p->open3)
+         {
+-            struct openvpn_plugin_args_open_in args = { p->plugin_type_mask,
+-                                                        (const char **const)o->argv,
+-                                                        (const char **const)envp,
+-                                                        &callbacks,
+-                                                        SSLAPI,
+-                                                        PACKAGE_VERSION,
+-                                                        OPENVPN_VERSION_MAJOR,
+-                                                        OPENVPN_VERSION_MINOR,
+-                                                        _OPENVPN_PATCH_LEVEL };
++            struct openvpn_plugin_args_open_in args;
++
++            /* some members are const, and C90-style compilers want constant initializers */
++            CLEAR(args);
++            *(int *)&args.type_mask = p->plugin_type_mask;
++            *(const char ***)&args.argv = (const char **)o->argv;
++            *(const char ***)&args.envp = (const char **)envp;
++            args.callbacks = &callbacks;
++            *(ovpnSSLAPI *)&args.ssl_api = SSLAPI;
++            args.ovpn_version = PACKAGE_VERSION;
++            *(unsigned int *)&args.ovpn_version_major = OPENVPN_VERSION_MAJOR;
++            *(unsigned int *)&args.ovpn_version_minor = OPENVPN_VERSION_MINOR;
++            *(const char **)&args.ovpn_version_patch = _OPENVPN_PATCH_LEVEL;
+             struct openvpn_plugin_args_open_return retargs;
+ 
+             CLEAR(retargs);
+@@ -571,13 +599,16 @@ plugin_call_item(const struct plugin *p, void *per_client_context, const int typ
+          */
+         if (p->func3)
+         {
+-            struct openvpn_plugin_args_func_in args = { type,
+-                                                        (const char **const)a.argv,
+-                                                        (const char **const)envp,
+-                                                        p->plugin_handle,
+-                                                        per_client_context,
+-                                                        (current_cert ? certdepth : -1),
+-                                                        current_cert };
++            struct openvpn_plugin_args_func_in args;
++
++            CLEAR(args);
++            *(int *)&args.type = type;
++            *(const char ***)&args.argv = (const char **)a.argv;
++            *(const char ***)&args.envp = (const char **)envp;
++            args.handle = p->plugin_handle;
++            args.per_client_context = per_client_context;
++            args.current_cert_depth = current_cert ? certdepth : -1;
++            args.current_cert = current_cert;
+ 
+             struct openvpn_plugin_args_func_return retargs;
+ 
+diff --git a/src/openvpn/ps.c b/src/openvpn/ps.c
+index eac0e7b..f1a00e4 100644
+--- a/src/openvpn/ps.c
++++ b/src/openvpn/ps.c
+@@ -33,6 +33,9 @@
+ #include "fdmisc.h"
+ #include "crypto.h"
+ #include "ps.h"
++#ifdef TARGET_OS2
++#include <process.h>
++#endif
+ 
+ #include "memdbg.h"
+ 
+@@ -84,6 +87,7 @@ close_socket_if_defined(const socket_descriptor_t sd)
+     }
+ }
+ 
++#ifndef TARGET_OS2
+ /*
+  * Close most of parent's fds.
+  * Keep stdin/stdout/stderr, plus one
+@@ -107,6 +111,7 @@ close_fds_except(int keep)
+         }
+     }
+ }
++#endif /* ifndef TARGET_OS2 */
+ 
+ /*
+  * Usually we ignore signals, because our parent will
+@@ -124,6 +129,7 @@ set_signals(void)
+     signal(SIGPIPE, SIG_IGN);
+ }
+ 
++#ifndef TARGET_OS2
+ /*
+  * Socket read/write functions.
+  */
+@@ -238,6 +244,90 @@ port_share_sendmsg(const socket_descriptor_t sd, const char command, const struc
+     }
+ }
+ 
++#else /* ifndef TARGET_OS2 */
++
++/*
++ * OS/2 has no fork(), but its socket numbers are the same in every process.
++ * So the background process is this program started again (port_share_child),
++ * and a socket is handed over by sending its number.  addsockettolist() and
++ * removesocketfromlist() only decide which process closes it on exit.
++ */
++#define PS_OS2_MAX_HEAD 65536
++
++struct ps_os2_message
++{
++    int command;
++    int sd;
++    int len; /* bytes that follow */
++};
++
++struct ps_os2_init
++{
++    struct openvpn_sockaddr hostaddr;
++    int max_initial_buf;
++    int verb;
++    char journal_dir[PATH_MAX]; /* "" for none */
++};
++
++static int
++send_control(const socket_descriptor_t fd, int code)
++{
++    struct ps_os2_message m = { 0, SOCKET_UNDEFINED, 0 };
++    m.command = code;
++    return send(fd, &m, sizeof(m), 0) == sizeof(m) ? 1 : -1;
++}
++
++static bool
++ps_os2_recv_all(const socket_descriptor_t fd, void *data, int len)
++{
++    char *p = data;
++    while (len > 0)
++    {
++        const ssize_t n = recv(fd, p, len, 0);
++        if (n <= 0)
++        {
++            return false;
++        }
++        p += n;
++        len -= (int)n;
++    }
++    return true;
++}
++
++static void
++port_share_sendmsg(const socket_descriptor_t sd, const char command, const struct buffer *head,
++                   const socket_descriptor_t sd_send)
++{
++    if (socket_defined(sd))
++    {
++        struct ps_os2_message m;
++        struct buffer out;
++
++        m.command = command;
++        m.sd = sd_send;
++        m.len = head ? BLEN(head) : 0;
++        out = alloc_buf(sizeof(m) + m.len);
++
++        buf_write(&out, &m, sizeof(m));
++        if (m.len)
++        {
++            buf_write(&out, BPTR(head), m.len);
++        }
++        if (send(sd, BPTR(&out), BLEN(&out), 0) != BLEN(&out))
++        {
++            msg(M_WARN | M_ERRNO,
++                "PORT SHARE: send failed -- unable to communicate with background process (%d,%d)",
++                sd, sd_send);
++            if (command == COMMAND_REDIRECT)
++            {
++                openvpn_close_socket(sd_send); /* the caller has given it away */
++            }
++        }
++        free_buf(&out);
++    }
++}
++#endif /* ifndef TARGET_OS2 */
++
+ static void
+ proxy_entry_close_sd(struct proxy_connection *pc, struct event_set *es)
+ {
+@@ -485,6 +575,32 @@ control_message_from_parent(const socket_descriptor_t sd_control, struct proxy_c
+ {
+     /* this buffer needs to be large enough to handle the largest buffer
+      * that might be returned by the link_socket_read call in read_incoming_link. */
++#ifdef TARGET_OS2
++    struct ps_os2_message m;
++    struct buffer buf;
++    bool ret = true;
++
++    if (!ps_os2_recv_all(sd_control, &m, sizeof(m)) || m.command == COMMAND_EXIT
++        || m.command != COMMAND_REDIRECT || m.len < 0 || m.len > PS_OS2_MAX_HEAD)
++    {
++        return false; /* told to exit, or the main process is gone */
++    }
++    buf = alloc_buf(max_int(m.len, max_initial_buf));
++    addsockettolist(m.sd);
++    if (!ps_os2_recv_all(sd_control, BPTR(&buf), m.len))
++    {
++        ret = false;
++    }
++    buf.len = m.len;
++    if (ret && proxy_entry_new(list, es, server_addr, m.sd, &buf, journal_dir))
++    {
++        CLEAR(buf); /* we gave the buffer to proxy_entry_new */
++    }
++    else
++    {
++        openvpn_close_socket(m.sd);
++    }
++#else /* ifdef TARGET_OS2 */
+     struct buffer buf = alloc_buf(max_initial_buf);
+ 
+     struct msghdr mesg;
+@@ -550,6 +666,7 @@ control_message_from_parent(const socket_descriptor_t sd_control, struct proxy_c
+         }
+     }
+     free(mesg.msg_control);
++#endif /* ifdef TARGET_OS2 */
+     free_buf(&buf);
+     return ret;
+ }
+@@ -824,6 +941,54 @@ port_share_open(const char *host, const char *port, const int max_initial_buf,
+         gc_free(&gc);
+     }
+ 
++#ifdef TARGET_OS2
++    {
++        char exe[_MAX_PATH], num[16];
++        char *args[4];
++        struct ps_os2_init init;
++        struct ps_os2_message m;
++        struct timeval tv = { 15, 0 };
++        fd_set fds;
++        int pid;
++
++        CLEAR(init);
++        init.hostaddr = hostaddr;
++        init.max_initial_buf = max_initial_buf;
++        init.verb = get_debug_level();
++        if (journal_dir)
++        {
++            strncpynt(init.journal_dir, journal_dir, sizeof(init.journal_dir));
++        }
++
++        if (!ovpn_os2_socketpair(fd))
++        {
++            msg(M_WARN, "PORT SHARE: cannot create a local socket pair");
++            goto error;
++        }
++        args[0] = exe;
++        args[1] = "--os2-port-share";
++        args[2] = num;
++        args[3] = NULL;
++        _cmdname(exe);
++        snprintf(num, sizeof(num), "%d", (int)fd[1]);
++        pid = ovpn_os2_spawn(args, NULL, true);
++        FD_ZERO(&fds);
++        openvpn_fd_set(fd[0], &fds);
++        if (pid == -1 || send(fd[0], &init, sizeof(init), 0) != sizeof(init)
++            || select(fd[0] + 1, &fds, NULL, NULL, &tv) != 1
++            || !ps_os2_recv_all(fd[0], &m, sizeof(m)) || m.command != RESPONSE_INIT_SUCCEEDED)
++        {
++            msg(M_WARN | M_ERRNO, "PORT SHARE: the background process did not start");
++            openvpn_close_socket(fd[0]);
++            openvpn_close_socket(fd[1]);
++            goto error;
++        }
++        removesocketfromlist(fd[1]); /* the background process has it */
++        ps->background_pid = pid;
++        ps->foreground_fd = fd[0];
++        return ps;
++    }
++#else /* ifdef TARGET_OS2 */
+     /*
+      * Make a socket for foreground and background processes
+      * to communicate.
+@@ -905,12 +1070,39 @@ port_share_open(const char *host, const char *port, const int max_initial_buf,
+         exit(0);
+         return NULL; /* NOTREACHED */
+     }
++#endif /* ifdef TARGET_OS2 */
+ 
+ error:
+     port_share_close(ps);
+     return NULL;
+ }
+ 
++#ifdef TARGET_OS2
++/*
++ * The background process: main() comes here for --os2-port-share.
++ */
++int
++port_share_child(int sd)
++{
++    struct ps_os2_init init;
++
++    addsockettolist(sd);
++    error_reset();
++    update_time();
++    if (!ps_os2_recv_all(sd, &init, sizeof(init)))
++    {
++        return 1;
++    }
++    set_debug_level(init.verb, SDL_CONSTRAIN);
++    set_signals();
++    msg_forked();
++    port_share_proxy(init.hostaddr, sd, init.max_initial_buf,
++                     init.journal_dir[0] ? init.journal_dir : NULL);
++    openvpn_close_socket(sd);
++    return 0;
++}
++#endif /* ifdef TARGET_OS2 */
++
+ void
+ port_share_close(struct port_share *ps)
+ {
+diff --git a/src/openvpn/ps.h b/src/openvpn/ps.h
+index 557ecf5..b2b5f8a 100644
+--- a/src/openvpn/ps.h
++++ b/src/openvpn/ps.h
+@@ -45,6 +45,10 @@ struct port_share *port_share_open(const char *host, const char *port, const int
+ 
+ void port_share_close(struct port_share *ps);
+ 
++#ifdef TARGET_OS2
++int port_share_child(int sd);
++#endif
++
+ void port_share_abort(struct port_share *ps);
+ 
+ bool is_openvpn_protocol(const struct buffer *buf);
 diff --git a/src/openvpn/route.c b/src/openvpn/route.c
 index 5b1d012..54311eb 100644
 --- a/src/openvpn/route.c
@@ -341,11 +1010,37 @@ index 905caa3..608a9f8 100644
          }
          else
          {
+diff --git a/src/openvpn/socket.c b/src/openvpn/socket.c
+index 6b93622..a28e313 100644
+--- a/src/openvpn/socket.c
++++ b/src/openvpn/socket.c
+@@ -1791,6 +1791,13 @@ link_socket_close(struct link_socket *sock)
+         {
+ #ifdef _WIN32
+             close_net_event_win32(&sock->listen_handle, sock->sd, 0);
++#endif
++#ifdef TARGET_OS2
++            if (sock->sockflags & SF_OS2_GIVEN_AWAY)
++            {
++                removesocketfromlist(sock->sd);
++            }
++            else
+ #endif
+             if (!gremlin)
+             {
 diff --git a/src/openvpn/socket.h b/src/openvpn/socket.h
-index ea0e6e7..6ced30e 100644
+index ea0e6e7..c669f4d 100644
 --- a/src/openvpn/socket.h
 +++ b/src/openvpn/socket.h
-@@ -337,7 +337,11 @@ openvpn_bind(socket_descriptor_t sockfd, const struct sockaddr *addr, size_t add
+@@ -209,6 +209,7 @@ struct link_socket
+ #define SF_USE_IP_PKTINFO    (1 << 0)
+ #define SF_TCP_NODELAY       (1 << 1) /* unused: flag always enabled */
+ #define SF_PORT_SHARE        (1 << 2)
++#define SF_OS2_GIVEN_AWAY    (1 << 30) /* the port-share process owns the socket now */
+ #define SF_HOST_RANDOMIZE    (1 << 3)
+ #define SF_GETADDRINFO_DGRAM (1 << 4)
+ #define SF_DCO_WIN           (1 << 5)
+@@ -337,7 +338,11 @@ openvpn_bind(socket_descriptor_t sockfd, const struct sockaddr *addr, size_t add
  
  #else /* ifdef _WIN32 */
  
@@ -383,10 +1078,23 @@ index 6b678b2..a3859d5 100644
  #endif
  
 diff --git a/src/openvpn/syshead.h b/src/openvpn/syshead.h
-index 582e130..0b56533 100644
+index 582e130..99cdf4d 100644
 --- a/src/openvpn/syshead.h
 +++ b/src/openvpn/syshead.h
-@@ -484,7 +484,7 @@ socket_defined(const socket_descriptor_t sd)
+@@ -466,9 +466,10 @@ socket_defined(const socket_descriptor_t sd)
+ /*
+  * HTTPS port sharing capability
+  */
+-#if defined(ENABLE_PORT_SHARE) && defined(SCM_RIGHTS) && defined(HAVE_MSGHDR)  \
++#if (defined(ENABLE_PORT_SHARE) && defined(SCM_RIGHTS) && defined(HAVE_MSGHDR)  \
+     && defined(HAVE_CMSGHDR) && defined(CMSG_FIRSTHDR) && defined(CMSG_NXTHDR) \
+-    && defined(HAVE_RECVMSG) && defined(HAVE_SENDMSG)
++    && defined(HAVE_RECVMSG) && defined(HAVE_SENDMSG)) \
++    || (defined(ENABLE_PORT_SHARE) && defined(TARGET_OS2))
+ #define PORT_SHARE 1
+ #else
+ #define PORT_SHARE 0
+@@ -484,7 +485,7 @@ socket_defined(const socket_descriptor_t sd)
  /*
   * Do we support Unix domain sockets?
   */
@@ -395,7 +1103,7 @@ index 582e130..0b56533 100644
  #define UNIX_SOCK_SUPPORT 1
  #else
  #define UNIX_SOCK_SUPPORT 0
-@@ -514,7 +514,7 @@ socket_defined(const socket_descriptor_t sd)
+@@ -514,7 +515,7 @@ socket_defined(const socket_descriptor_t sd)
   * (Note: on win32 select is faster than poll and we avoid
   * using poll there)
   */
@@ -405,15 +1113,26 @@ index 582e130..0b56533 100644
  #else
  #define POLL 0
 diff --git a/src/openvpn/tun.c b/src/openvpn/tun.c
-index 91ef6cb..a9fefca 100644
+index 91ef6cb..2cc812a 100644
 --- a/src/openvpn/tun.c
 +++ b/src/openvpn/tun.c
-@@ -1547,6 +1547,13 @@ do_ifconfig_ipv4(struct tuntap *tt, const char *ifname, int tun_mtu, const struc
+@@ -1547,6 +1547,24 @@ do_ifconfig_ipv4(struct tuntap *tt, const char *ifname, int tun_mtu, const struc
  
      argv_msg(M_INFO, &argv);
      openvpn_execve_check(&argv, es, S_FATAL, "Haiku ifconfig failed");
 +#elif defined(TARGET_OS2)
 +    /* example: ifconfig lan1 10.8.0.2 netmask 255.255.255.0 mtu 1500 up */
++    if (tun_p2p)
++    {
++        /* the adapter is Ethernet: put both ends on one small subnet */
++        in_addr_t mask = tun_eth_p2p_mask(tt->local, tt->remote_netmask);
++        if (!mask)
++        {
++            msg(M_FATAL, "%s and %s are too far apart for an OS/2 interface: use --topology subnet",
++                ifconfig_local, ifconfig_remote_netmask);
++        }
++        ifconfig_remote_netmask = print_in_addr_t(mask, 0, &gc);
++    }
 +    argv_printf(&argv, "%s %s %s netmask %s mtu %d up", IFCONFIG_PATH, ifname, ifconfig_local,
 +                ifconfig_remote_netmask, tun_mtu);
 +
@@ -422,7 +1141,7 @@ index 91ef6cb..a9fefca 100644
  #else  /* if defined(TARGET_LINUX) */
      msg(M_FATAL,
          "Sorry, but I don't know how to do 'ifconfig' commands on this operating system.  You should ifconfig your TUN/TAP device manually or use an --up script.");
-@@ -1803,7 +1810,8 @@ tun_dco_enabled(struct tuntap *tt)
+@@ -1803,7 +1821,8 @@ tun_dco_enabled(struct tuntap *tt)
  #endif
  
  
@@ -432,7 +1151,7 @@ index 91ef6cb..a9fefca 100644
  static void
  open_tun_generic(const char *dev, const char *dev_type, const char *dev_node, struct tuntap *tt)
  {
-@@ -1950,7 +1958,7 @@ open_tun_dco_generic(const char *dev, const char *dev_type, struct tuntap *tt,
+@@ -1950,7 +1969,7 @@ open_tun_dco_generic(const char *dev, const char *dev_type, struct tuntap *tt,
  }
  #endif /* TARGET_LINUX || TARGET_FREEBSD*/
  
@@ -441,7 +1160,7 @@ index 91ef6cb..a9fefca 100644
  static void
  close_tun_generic(struct tuntap *tt)
  {
-@@ -6289,6 +6297,58 @@ ipset2ascii_all(struct gc_arena *gc)
+@@ -6289,6 +6308,66 @@ ipset2ascii_all(struct gc_arena *gc)
      return BSTR(&out);
  }
  
@@ -453,22 +1172,30 @@ index 91ef6cb..a9fefca 100644
 +{
 +    unsigned long rc = 0;
 +
-+    if (tt->type != DEV_TYPE_TAP)
++    char iface[16];
++
++    if (tt->type != DEV_TYPE_TAP && tt->type != DEV_TYPE_TUN)
 +    {
-+        msg(M_FATAL, "The OS/2 driver only supports bridged devices: use --dev tap on both ends");
++        msg(M_FATAL, "Use --dev tun or --dev tap");
 +    }
-+    if (!dev_node)
-+    {
-+        msg(M_FATAL, "Use --dev-node lanN to name the TCP/IP interface MPTS bound to the TAP driver");
-+    }
-+    tt->fd = ovpn_os2_tap_open(&rc);
++    tt->fd = ovpn_os2_tap_open(tt->type == DEV_TYPE_TUN, iface, &rc);
 +    if (tt->fd < 0)
 +    {
 +        msg(M_FATAL, "Cannot open TAP driver OVPNET$ (OS/2 error %lu): is it installed?", rc);
 +    }
++    if (!dev_node && !iface[0])
++    {
++        msg(M_FATAL, "Use --dev-node lanN to name the TCP/IP interface MPTS bound to the TAP driver");
++    }
++    if (dev_node && iface[0] && stricmp(dev_node, iface))
++    {
++        msg(M_WARN, "WARNING: --dev-node is %s, but TCP/IP seems to use %s for the TAP driver",
++            dev_node, iface);
++    }
 +    set_nonblock(tt->fd);
-+    tt->actual_name = string_alloc(dev_node, NULL);
-+    msg(M_INFO, "TAP device OVPNET$ opened as %s", tt->actual_name);
++    tt->actual_name = string_alloc(dev_node ? dev_node : iface, NULL);
++    msg(M_INFO, "TAP device OVPNET$ opened as %s%s", tt->actual_name,
++        tt->type == DEV_TYPE_TUN ? " (dev tun over Ethernet)" : "");
 +}
 +
 +void

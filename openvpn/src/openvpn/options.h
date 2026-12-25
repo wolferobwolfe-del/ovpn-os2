@@ -419,6 +419,9 @@ struct options
 
     /* socket flags */
     unsigned int sockflags;
+#ifdef TARGET_OS2
+    bool os2_multihome;
+#endif
 
     /* route management */
     const char *route_script;

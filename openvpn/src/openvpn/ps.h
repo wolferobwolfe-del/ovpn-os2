@@ -45,6 +45,10 @@ struct port_share *port_share_open(const char *host, const char *port, const int
 
 void port_share_close(struct port_share *ps);
 
+#ifdef TARGET_OS2
+int port_share_child(int sd);
+#endif
+
 void port_share_abort(struct port_share *ps);
 
 bool is_openvpn_protocol(const struct buffer *buf);

@@ -235,9 +235,15 @@ bool ovpn_os2_safe_filename(const char *name);
 bool ovpn_os2_getline(const char *prompt, bool echo, char *buf, int cap);
 /* Initialise the socket library; false if TCP/IP is not running. */
 bool ovpn_os2_init(void);
+/* true in the background copy that daemon() starts; it inherits the open --log file */
+bool ovpn_os2_is_daemon(void);
 int ovpn_os2_set_nonblock(int sd);
 /* IPv4 default gateway, host byte order.  iface must hold 16 bytes. */
 bool ovpn_os2_default_gateway(uint32_t *gw, uint32_t *mask, char *iface);
+/* Addresses of all interfaces, host byte order.  Returns how many, or -1. */
+int ovpn_os2_local_addrs(uint32_t *out, int max);
+/* A connected pair of local stream sockets */
+bool ovpn_os2_socketpair(int sd[2]);
 
 struct utsname
 {
@@ -246,7 +252,10 @@ struct utsname
 int uname(struct utsname *u);
 
 /* ---- TAP driver (OVPNET$), see tap_os2.c ---- */
-int  ovpn_os2_tap_open(unsigned long *os2rc);  /* returns a selectable socket, or -1 */
+/* Returns a selectable socket, or -1.  iface (16 bytes) gets the interface name, or "". */
+int  ovpn_os2_tap_open(bool tun, char *iface, unsigned long *os2rc);
+/* Netmask that puts both ends of a point-to-point link on one subnet, or 0 */
+uint32_t tun_eth_p2p_mask(uint32_t a, uint32_t b);
 void ovpn_os2_tap_close(void);
 int  ovpn_os2_tap_read(uint8_t *buf, int len);
 int  ovpn_os2_tap_write(const uint8_t *buf, int len);
@@ -262,6 +271,7 @@ int  ovpn_os2_tap_write(const uint8_t *buf, int len);
 #define PATH_MAX 260
 #endif
 size_t strnlen(const char *s, size_t max);
+#define O_NOFOLLOW 0      /* no symbolic links */
 #define res_init()   ((void)0)     /* the resolver rereads RESOLV2 itself */
 #define MSG_NOSIGNAL 0
 #define random       rand

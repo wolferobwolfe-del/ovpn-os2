@@ -1,0 +1,98 @@
+OpenVPN 2.7.10 for OS/2 - test checklist
+
+Nothing in this package has run on OS/2 yet.  OPENVPN.EXE has been tested only
+through a stand-in for the OS/2 calls on Windows.  The network driver's logic
+has been tested on Windows, but the driver itself has never been loaded.
+
+
+1. BEFORE YOU START
+
+[ ] Use a test system or virtual machine, not one you depend on.  The driver
+    runs in the kernel.  If it has a bug, it can stop the system from booting.
+[ ] Make sure you can boot without CONFIG.SYS loading the driver: Alt-F1 at
+    the boot blob for a command line, a maintenance partition, or a virtual
+    machine snapshot.  To disable the driver, put REM in front of the
+    DEVICE=...\OVPNTAP.OS2 line.
+[ ] Back up CONFIG.SYS and \IBMCOM\PROTOCOL.INI.
+[ ] TCP/IP 4.1 or later (TCPIP32.DLL), Pentium or later CPU.
+[ ] Unzip to a drive with long file names (HPFS or JFS).
+[ ] The keys in KEYS\ are OpenVPN's public samples.  Anyone has them.  Use
+    them on a private network only, never for a real VPN.
+
+
+2. SELF-TEST (no driver needed)
+
+Run SELFTEST.CMD in this directory.  Takes about a minute.
+
+[ ] 1 Version: "OpenVPN 2.7.10 i386-pc-os2-watcom [SSL (mbed TLS)] [LZO]
+      [LZ4] [AEAD]", "library versions: mbed TLS 3.6.8, LZO 2.10"
+[ ] 2 Encryption: the last lines say the self-test SUCCEEDED
+[ ] 3 Key generation: two files.  Open both: the keys must differ.
+[ ] 4 Default gateway: your real gateway address and interface
+[ ] 5 Tunnel: CLI.LOG has "Initialization Sequence Completed", then about
+      every 20 seconds a new "Control Channel: TLSv1.3" line, and ends by
+      itself.  "socket error 10054" once at the start is harmless.
+      SRV.LOG looks the same.  No OPENVPN.EXE is left running.
+
+
+3. DRIVER
+
+Use only one of OVPNTAP.OS2 (this package) and OPENVPN.SYS (2006): both own
+the device OVPNET$.
+
+[ ] Start MPTS, Configure, LAN adapters and protocols, Other adapters, and
+    give it the DRIVER directory.  Or copy OVPNTAP.OS2 and OVPNTAP.NIF to
+    \IBMCOM\MACS yourself first.
+[ ] Add "OpenVPN Virtual Ethernet (open source)" and bind IBM TCP/IP to it.
+    Leave your real adapter as it is.
+[ ] CONFIG.SYS now has DEVICE=x:\IBMCOM\MACS\OVPNTAP.OS2, before NETBIND.
+[ ] Reboot.  The driver shows no error, and LANTRAN.LOG lists it as bound.
+[ ] "ifconfig -a" or "netstat -n" shows one more lanN interface with an
+    Ethernet address starting 02:4f, or the one you set as NETADDRESS.
+    If it is not there, configure the interface in TCP/IP Configuration.
+[ ] Your normal network still works.
+
+
+4. DEV TAP
+
+On another computer on the LAN with OpenVPN 2.6 or later, unzip this package
+and run, as administrator:   openvpn --config tappeer.cfg
+On OS/2, put its address in the "remote" line of TAPOS2.CFG, then run:
+    openvpn --config tapos2.cfg
+
+[ ] "TAP device OVPNET$ opened as lanN", with the right lanN
+[ ] An ifconfig line without an error, "Initialization Sequence Completed"
+[ ] ping 10.99.0.1 from OS/2, and 10.99.0.2 from the other computer
+[ ] ping with 1400 data bytes, both ways
+[ ] Copy a large file (FTP) both ways and compare it
+[ ] Ctrl-C ends OpenVPN within 2 seconds; starting it again works
+[ ] Kill it from another window; starting it again works
+
+
+5. DEV TUN
+
+The same, with TUNPEER.CFG, TUNOS2.CFG and the addresses 10.98.0.1 and .2.
+
+[ ] "opened as lanN (dev tun over Ethernet)"
+[ ] ifconfig uses netmask 255.255.255.252
+[ ] ping both ways, large ping, file copy as above
+[ ] "arp -a" shows 10.98.0.1 at 06:4f:56:50:4e:01
+
+
+6. OTHER FEATURES
+
+[ ] A host name in "remote" is found
+[ ] Your own server, with CLIENT.OVPN as a start
+[ ] Routes pushed by the server appear in "netstat -r" and go on exit
+[ ] openvpn --config ... --daemon --log vpn.log
+    returns at once; "openvpn" is in PSTAT; VPN.LOG fills
+[ ] As a server: --port-share, --multihome, --plugin (optional)
+
+
+7. WHAT TO REPORT
+
+- OS/2 version ("ver /r"), TCP/IP version ("inetver"), CPU model
+- Whether a random driver (/dev/urandom$) is installed
+- Which boxes failed, with the .LOG files
+- For the driver: LANTRAN.LOG, PROTOCOL.INI, CONFIG.SYS.  For a trap screen,
+  a photo of it.
