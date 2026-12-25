@@ -79,6 +79,11 @@ that, 9,000 numbered packets went each way at 150 per second.  None was lost,
 damaged, repeated or out of order.  Sudden bursts can lose packets: see
 section 17.
 
+ArcaOS also worked with a standard OpenVPN 2.6.19 server from Ubuntu Linux,
+over dev tap.  It took its address from the server, pings of all three sizes
+lost nothing, and files of 20,000,000 bytes came back identical in both
+directions.  After a restart of a dev tap server, connecting again works too.
+
 ArcaOS has also connected to an OpenVPN server on the Internet, with all
 traffic through the VPN.  Pings, name lookups and a web page worked, and
 disconnecting restored the routes and the DNS settings.

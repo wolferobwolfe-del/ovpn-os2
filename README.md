@@ -101,6 +101,13 @@ On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand:
   duplicated or out of order. When the sender instead sent over 100 packets at once after a pause, some
   were lost on the way to OS/2: 139 of 9,000 in the run that was traced, 86 of them in the peer's
   64-frame queue and 53 between the peer and `openvpn.exe` on OS/2.
+- `dev tap` to an unmodified OpenVPN 2.6.19 server (Ubuntu 24.04, OpenSSL 3.0.13, in WSL): address
+  pushed by the server, ping up to 6000 bytes in both directions without loss, 20 MB files down and up
+  identical at 400 to 480 KB/s with a key change every 60 seconds, and reconnecting. Of 9,000 numbered
+  UDP packets each way, none were lost to OS/2; 6 and 30 were lost from OS/2 in two runs. The 30 were
+  all large enough to be fragmented, and fragments were also lost on that route without the tunnel.
+- A `dev tap` server that restarts with a new hardware address, with and without `--persist-tun`: the
+  old ARP entry is removed on connecting (tested with the Windows build as the server)
 - `up`, `down`, `tls-verify` and `dns-updown` scripts (`CMD.EXE` and 4OS2), also with certificate names
   that contain commands
 - `dev tun` (subnet) to an OpenVPN server on the Internet, with pushed routes for all traffic and
@@ -130,8 +137,7 @@ services imitated (`wmake test` in `driver/`).
 Separately, the 29 mbedTLS self-tests that were run pass with the same compiler options.
 
 **Not tested on OS/2:** installing the driver through MPTS, traffic in a TCP tunnel, proxies,
-compressed packets, a stock OpenVPN `dev tap` server, and real hardware, including the timing-based
-entropy on a CPU without RDRAND.
+compressed packets, and real hardware, including the timing-based entropy on a CPU without RDRAND.
 
 The TAP device name and IOCTLs follow the published OS/2 patch for OpenVPN 2.2.2
 (http://smedley.id.au/tmp/openvpn-2.2.2.diff).
