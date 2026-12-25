@@ -141,6 +141,7 @@ the Ethernet headers itself, and answers ARP requests with the made-up address
    DNS-UPDOWN.CMD         switches DNS to the VPN and back, see section 13
    MANUAL.TXT             this file
    README.TXT             short overview
+   FILE_ID.DIZ            description for file archives and BBSes
    CHECKLST.TXT           test checklist with expected results
    SELFTEST.CMD           tests that need no driver
    TLSSRV.CFG TLSCLI.CFG  used by SELFTEST.CMD

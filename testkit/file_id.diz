@@ -1,0 +1,10 @@
+OpenVPN 2.7.10 for 32-bit OS/2 (unofficial)
+VPN client and server for ArcaOS, eCS and
+Warp 4.5x with TCP/IP 4.1 or later.
+- Own virtual network driver (NDIS), GPL
+- TLS 1.3, AES-GCM and ChaCha20 (Mbed TLS)
+- dev tun and dev tap, routes, DNS switching
+- Self-test, sample configs, full manual
+Tested on ArcaOS 5 in VirtualBox only.
+IPv4 only. Free, GPL v2. Source:
+http://brinkbbs.org:8080/robert/ovpn-os2

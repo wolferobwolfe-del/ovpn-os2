@@ -20,7 +20,7 @@ Add 'licenses/mbedtls.txt' 'mbedtls\LICENSE'
 Add 'licenses/lzo.txt' 'lzo\COPYING'
 Add 'licenses/lz4.txt' 'lz4\LICENSE'
 
-$text = '.txt', '.cmd', '.cfg', '.ovpn', '.nif', '.crt', '.key', '.md', '.c', '.h', '.asm', '.ps1', ''
+$text = '.txt', '.diz', '.cmd', '.cfg', '.ovpn', '.nif', '.crt', '.key', '.md', '.c', '.h', '.asm', '.ps1', ''
 $latin1 = [Text.Encoding]::GetEncoding(28591)       # keeps every byte
 $out = [IO.Compression.ZipFile]::Open($zip, 'Create')
 try {
