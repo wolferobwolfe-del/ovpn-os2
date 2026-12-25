@@ -875,8 +875,8 @@ variable WATCOM points:
 
          build.cmd          builds openvpn.exe and ovpntap.os2
          mkkit.ps1          packs this package, dist\ovpnos2.zip
-         build.cmd clean    removes the results; run it before building again
-                            when a header of OpenVPN or Mbed TLS has changed
+         build.cmd clean    removes the results; needed before building again
+                            if compiler options changed or a header is gone
 
 The repository holds the driver, the OS/2 layer, the patches, and the sources
 of OpenVPN, Mbed TLS, LZO and LZ4 that were used.

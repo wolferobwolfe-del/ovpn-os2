@@ -18,7 +18,7 @@ Warp 4.5x, eComStation or real hardware. See "What has been tested".
 | `testkit/manual.txt` | User's manual: installing, configuring, solving problems |
 | `testkit/dns-updown.cmd` | Uses the VPN's DNS servers while connected (`dns-updown force`) |
 | `testkit/`, `mkkit.ps1` | Test checklist, script and configurations; packs `dist/ovpnos2.zip` |
-| `makefile`, `build.cmd` | Build with `build.cmd`; clean with `build.cmd clean`, needed after changing a header in `openvpn/` or `mbedtls/` |
+| `makefile`, `build.cmd` | Build with `build.cmd`; clean with `build.cmd clean`. Changed headers are tracked; clean first after removing a header or changing compiler options |
 | `openvpn.exe`, `ovpntap.os2` | The results: 32-bit LX program and 16-bit driver |
 
 ## Requirements on OS/2
