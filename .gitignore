@@ -1,3 +1,4 @@
 /build/
 *.err
-/dist/
+/dist/*
+!/dist/ovpnos2.zip

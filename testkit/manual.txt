@@ -55,11 +55,13 @@ Features in this manual are marked by how they were tested:
    Network driver, installed through MPTS .............................. [U]
    dev tap tunnel over UDP ............................................. [A]
    dev tun tunnel over UDP, point-to-point addresses ................... [A]
-   dev tun with topology subnet ........................................ [W]
+   dev tun with topology subnet ........................................ [A]
    Tunnel over TCP ..................................................... [W]
    Ctrl-C, and reconnecting without a reboot ........................... [A]
    Finding the default gateway ......................................... [A]
-   Routes, including redirect-gateway .................................. [U]
+   Routes, with all traffic through the VPN (redirect-gateway def1) ... [A]
+   DNS switching with DNS-UPDOWN.CMD, on a test copy of RESOLV2 ........ [A]
+   .CMD scripts and their variables .................................... [A]
    Host names in "remote" .............................................. [U]
    --daemon, --plugin, --port-share, --multihome ....................... [W]
    Receiving LZO and LZ4 compressed packets ............................ [W]
@@ -68,8 +70,10 @@ Features in this manual are marked by how they were tested:
 In the ArcaOS tunnel tests, pings of 56, 1400 and 6000 bytes lost nothing in
 either direction, and a file of 3,000,000 bytes was copied both ways and came
 back identical, at about 400 KB per second.  The other end was this port built
-for Windows with a Linux TCP/IP stack.  A stock OpenVPN server, real hardware,
-and other versions of OS/2 have not been tried.
+for Windows with a Linux TCP/IP stack.  ArcaOS has also connected to an OpenVPN
+server on the Internet, with all traffic through the VPN; pings to the server
+and to the Internet were answered.  Real hardware and other versions of OS/2
+have not been tried.
 
 
 ===============================================================================
@@ -133,6 +137,7 @@ the Ethernet headers itself, and answers ARP requests with the made-up address
 
    OPENVPN.EXE            the program, client and server in one
    CLIENT.OVPN            sample client configuration, to be edited
+   DNS-UPDOWN.CMD         switches DNS to the VPN and back, see section 13
    MANUAL.TXT             this file
    README.TXT             short overview
    CHECKLST.TXT           test checklist with expected results
@@ -480,8 +485,9 @@ strong protection: each connection needs fresh random numbers too.
 13.  ROUTES AND DNS
 ===============================================================================
 
-ROUTES [U].  OpenVPN calls ROUTE.EXE to add the routes that the server sends,
-and to remove them at the end.  "netstat -r" shows them.
+ROUTES [A].  OpenVPN calls ROUTE.EXE to add the routes that the server sends,
+and to remove them at the end.  "netstat -r" shows them.  Adding them was
+tested on OS/2, removing them was not.
 
    To add one yourself:            route 192.168.1.0 255.255.255.0
    To ignore the server's routes:  route-nopull
@@ -491,19 +497,41 @@ and to remove them at the end.  "netstat -r" shows them.
 If OpenVPN is killed, routes can stay behind.  Remove them with "route delete",
 or start OS/2 again.
 
-DNS SERVERS ARE NOT SET.  Many servers send DNS server addresses to clients.
-This port does not change your DNS settings.  If names inside the VPN are not
-found, add the server by hand to the file RESOLV2 (or RESOLV) in the directory
-that SET ETC names:
+DNS.  Many servers send DNS server addresses to clients.  By default, this port
+does not use them.  If all traffic goes through the VPN, this is often a
+problem: OS/2 keeps asking your router at home, for example 192.168.1.1, but
+the question goes into the VPN and is never answered.  Addresses work then, but
+names do not.
 
-         nameserver 10.8.0.1
+DNS-UPDOWN.CMD solves this [A].  Keep it in the directory you start OpenVPN
+from (or name that directory with "cd"), and add to the configuration:
 
-Make a copy of the file first, and undo the change after the connection.  Or
-let a script do it: OpenVPN gives the addresses to an "up" script in the
-variables foreign_option_1, foreign_option_2 and so on (section 15).
+         dns-updown force
 
-If all traffic goes through the VPN and your DNS server is not changed, names
-may be looked up outside the VPN, or not at all.
+   On connect:     it saves %ETC%\RESOLV2 in %ETC%\RESOLV2.VPN, and writes the
+                   VPN's DNS servers and search domains to RESOLV2.
+   On disconnect:  it puts the original back, byte for byte.  If another
+                   program, such as the DHCP client, changed RESOLV2 meanwhile,
+                   it is left as it is.
+
+If OpenVPN was killed or OS/2 crashed, the VPN's servers stay in RESOLV2.  The
+next normal connection and disconnection puts it right, or do it by hand:
+
+         dns-updown restore
+
+If the server sends no DNS servers, the script is not run.  To choose one
+yourself, add it [U]:
+
+         dhcp-option DNS 1.1.1.1
+
+To use only yours, and ignore those of the server, add this as well:
+
+         pull-filter ignore "dhcp-option DNS"
+         pull-filter ignore "dns "
+
+The script uses at most three IPv4 servers.  It cannot send only some names to
+the VPN's servers, and does not support encrypted DNS.  Programs that are
+already running may have to be started again to notice the change.
 
 
 ===============================================================================
@@ -561,8 +589,10 @@ OpenVPN can start your programs at certain moments, for example:
          down "c:/openvpn/down.cmd"
 
 Without "script-security 2" they are not run.  Scripts get information about
-the connection in environment variables such as dev, ifconfig_local and
-foreign_option_1.  A script that only writes them down is a good start:
+the connection in environment variables such as DEV, IFCONFIG_LOCAL and
+FOREIGN_OPTION_1.  Their names are in capitals for .CMD and .BAT scripts, as
+CMD.EXE and REXX need, and in small letters for programs.  A script
+that only writes them down is a good start:
 
          @echo off
          set > c:\openvpn\vars.txt
@@ -616,7 +646,8 @@ OpenVPN_4-00.zip at http://hobbesarchive.com.
          openssl pkcs12 -in my.p12 -nocerts -out client.key
 
    - No smart cards (PKCS#11).
-   - DNS servers sent by the VPN server are not set (section 13).
+   - DNS servers sent by the VPN server are only used with DNS-UPDOWN.CMD
+     (section 13).
 
 
 ===============================================================================
@@ -652,6 +683,10 @@ THE TUNNEL IS UP, BUT NOTHING ANSWERS
    - Is the network inside the VPN the same as your own, for example
      192.168.1.0 on both sides?  One of them must change.
    - A firewall on the other side may not answer pings.
+
+ADDRESSES WORK, BUT NAMES DO NOT
+   "ping 1.1.1.1" is answered, "ping example.com" says "unknown host", and the
+   browser cannot load pages.  Use DNS-UPDOWN.CMD, see section 13.
 
 SMALL PINGS WORK, LARGE TRANSFERS STOP
    Packets are too large for some part of the way.  Try:   mssfix 1300

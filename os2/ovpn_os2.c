@@ -971,9 +971,9 @@ ovpn_os2_spawn(char *const *argv, char *const *envp, bool nowait)
     /* A script gets OpenVPN's variables plus what OS/2 tools need to start. */
     static const char *const keep[] = { "PATH", "COMSPEC", "OS2_SHELL", "ETC", "HOSTNAME", "TMP",
                                         "TEMP", "HOME", "USER", "DPATH", "TZ", NULL };
-    int i, n = 0, e = 0, ret = -1;
+    int i, n = 0, e = 0, copied = 0, ret = -1;
     char **av, **ev;
-    const char *ext;
+    const char *ext, *prog = argv[0];
     bool batch;
 
     while (argv[n])
@@ -984,7 +984,7 @@ ovpn_os2_spawn(char *const *argv, char *const *envp, bool nowait)
     {
         ++e;
     }
-    av = calloc(n + 1, sizeof(char *));
+    av = calloc(n + 3, sizeof(char *)); /* room for CMD.EXE /c */
     ev = calloc(e + sizeof(keep) / sizeof(keep[0]) + 1, sizeof(char *));
     if (!av || !ev)
     {
@@ -1012,6 +1012,21 @@ ovpn_os2_spawn(char *const *argv, char *const *envp, bool nowait)
     for (i = 0; i < e; ++i)
     {
         ev[i] = envp[i];
+        if (batch)
+        {
+            /* CMD.EXE and REXX only find names in capitals */
+            char *p = strdup(envp[i]);
+            if (!p)
+            {
+                goto done;
+            }
+            ev[i] = p;
+            ++copied;
+            for (; *p && *p != '='; ++p)
+            {
+                *p = (char)toupper((unsigned char)*p);
+            }
+        }
     }
     for (i = 0; keep[i]; ++i)
     {
@@ -1043,8 +1058,51 @@ ovpn_os2_spawn(char *const *argv, char *const *envp, bool nowait)
         }
     }
 
+    /* Watcom's spawn starts a script with our own environment instead of ev,
+     * so start CMD.EXE ourselves. */
+    if (batch)
+    {
+        const char *shell = getenv("COMSPEC");
+        char *p;
+        prog = shell ? shell : "cmd.exe";
+        for (p = av[0]; *p; ++p)
+        {
+            if (*p == '/')
+            {
+                *p = '\\';      /* CMD.EXE takes a slash for a switch */
+            }
+        }
+        if (av[0][0] == '"')
+        {
+            /* CMD.EXE strips the first and the last quote of the command */
+            char *first = malloc(strlen(av[0]) + 2), *last;
+            if (!first)
+            {
+                goto done;
+            }
+            sprintf(first, "\"%s", av[0]);
+            free(av[0]);
+            av[0] = first;
+            last = realloc(av[n - 1], strlen(av[n - 1]) + 2);
+            if (!last)
+            {
+                goto done;
+            }
+            strcat(last, "\"");
+            av[n - 1] = last;
+        }
+        memmove(av + 2, av, n * sizeof(char *));
+        av[0] = strdup(prog);
+        av[1] = strdup("/c");
+        n += 2;
+        if (!av[0] || !av[1])
+        {
+            goto done;
+        }
+    }
+
     fflush(NULL);
-    ret = spawnvpe(nowait ? P_NOWAIT : P_WAIT, argv[0], (const char *const *)av,
+    ret = spawnvpe(nowait ? P_NOWAIT : P_WAIT, prog, (const char *const *)av,
                    (const char *const *)ev);
     if (ret != -1 && !nowait)
     {
@@ -1058,6 +1116,10 @@ done:
         {
             free(av[i]);
         }
+    }
+    while (copied)
+    {
+        free(ev[--copied]);
     }
     free(av);
     free(ev);

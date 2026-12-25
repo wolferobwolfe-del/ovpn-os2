@@ -5,6 +5,7 @@ the driver.
 
 OPENVPN.EXE     OpenVPN client and server, with Mbed TLS 3.6.8, LZO 2.10, LZ4
 DRIVER\         OVPNTAP.OS2, the virtual network adapter, and its .NIF file
+DNS-UPDOWN.CMD  Uses the VPN's DNS servers while connected (MANUAL.TXT, 13)
 MANUAL.TXT      User's manual: installing, configuring, solving problems
 CHECKLST.TXT    What to test, and what you should see
 SELFTEST.CMD    Tests that need no driver

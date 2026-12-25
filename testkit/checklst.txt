@@ -87,6 +87,8 @@ The same, with TUNPEER.CFG, TUNOS2.CFG and the addresses 10.98.0.1 and .2.
 
 6. OTHER FEATURES
 
+[ ] With "dns-updown force", names are found while connected, and
+    %ETC%\RESOLV2 is as before afterwards
 [ ] A host name in "remote" is found
 [ ] Your own server, with CLIENT.OVPN as a start
 [ ] Routes pushed by the server appear in "netstat -r" and go on exit

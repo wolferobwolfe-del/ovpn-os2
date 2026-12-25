@@ -16,6 +16,7 @@ Warp 4.5x, eComStation or real hardware. See "What has been tested".
 | `driver/` | The virtual network driver, with a test of its logic that runs on Windows |
 | `lzo/`, `lz4/` | The needed parts of LZO 2.10 and LZ4 1.10.0, unchanged |
 | `testkit/manual.txt` | User's manual: installing, configuring, solving problems |
+| `testkit/dns-updown.cmd` | Uses the VPN's DNS servers while connected (`dns-updown force`) |
 | `testkit/`, `mkkit.ps1` | Test checklist, script and configurations; packs `dist/ovpnos2.zip` |
 | `makefile`, `build.cmd` | Build with `build.cmd`; clean with `build.cmd clean` |
 | `openvpn.exe`, `ovpntap.os2` | The results: 32-bit LX program and 16-bit driver |
@@ -66,6 +67,8 @@ should work with either; install only one. The NDIS framework follows
 - No `--user`, `--group` or `--chroot`: OS/2 is a single-user system without them.
 - No PKCS#11 smart cards: it needs pkcs11-helper and a token driver, and no OS/2 token driver is
   known.
+- OpenVPN's environment variables have names in capitals for `.cmd` scripts, since CMD.EXE and REXX
+  find no others.
 - Script arguments containing `"` or `%` are refused for `.cmd` scripts. They can come from the
   other side (certificate names), and CMD.EXE has no safe way to quote them. Programs that are not
   `.cmd` files, such as `perl.exe script.pl`, get them unchanged.
@@ -86,6 +89,9 @@ On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand:
 - `dev tap` and `dev tun` (net30): ping up to 6000 bytes in both directions without loss, a 3 MB file
   copied both ways and compared, and reconnecting without a reboot. The other end was this port built
   for Windows, with a Linux TCP/IP stack behind it.
+- `.cmd` scripts and their variables, and `dns-updown.cmd` on a test copy of `RESOLV2`
+- `dev tun` (subnet) to an OpenVPN server on the Internet, with pushed routes for all traffic: pings
+  through the tunnel answered
 
 On Windows, the compiled OS/2 object files were linked, unchanged, with
 `tests/shim_nt.c`, which maps the OS/2 socket and `Dos*` calls to Windows and imitates the TAP
@@ -105,8 +111,8 @@ services imitated (`wmake test` in `driver/`).
 
 Separately, the 29 mbedTLS self-tests that were run pass with the same compiler options.
 
-**Not tested on OS/2:** a stock OpenVPN server at the other end, installing the driver through MPTS,
-`route` calls, host name lookup, `--daemon`, `--plugin`, `--port-share`, `--multihome`, real hardware,
+**Not tested on OS/2:** installing the driver through MPTS,
+removing routes, host name lookup, `--daemon`, `--plugin`, `--port-share`, `--multihome`, real hardware,
 and the quality of the timing-based entropy.
 
 The TAP device name and IOCTLs follow the published OS/2 patch for OpenVPN 2.2.2
