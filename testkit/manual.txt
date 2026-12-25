@@ -60,7 +60,7 @@ Features in this manual are marked by how they were tested:
    Ctrl-C, and reconnecting without a reboot ........................... [A]
    Finding the default gateway ......................................... [A]
    Routes, with all traffic through the VPN (redirect-gateway def1) ... [A]
-   DNS switching with DNS-UPDOWN.CMD, on a test copy of RESOLV2 ........ [A]
+   DNS switching with DNS-UPDOWN.CMD ................................... [A]
    .CMD scripts and their variables .................................... [A]
    Host names in "remote" .............................................. [U]
    --daemon, --plugin, --port-share, --multihome ....................... [W]
@@ -71,8 +71,9 @@ In the ArcaOS tunnel tests, pings of 56, 1400 and 6000 bytes lost nothing in
 either direction, and a file of 3,000,000 bytes was copied both ways and came
 back identical, at about 400 KB per second.  The other end was this port built
 for Windows with a Linux TCP/IP stack.  ArcaOS has also connected to an OpenVPN
-server on the Internet, with all traffic through the VPN; pings to the server
-and to the Internet were answered.  Real hardware and other versions of OS/2
+server on the Internet, with all traffic through the VPN.  Pings, name lookups
+and a web page worked, and disconnecting restored the routes and the DNS
+settings.  Real hardware and other versions of OS/2
 have not been tried.
 
 
@@ -486,8 +487,7 @@ strong protection: each connection needs fresh random numbers too.
 ===============================================================================
 
 ROUTES [A].  OpenVPN calls ROUTE.EXE to add the routes that the server sends,
-and to remove them at the end.  "netstat -r" shows them.  Adding them was
-tested on OS/2, removing them was not.
+and to remove them at the end.  "netstat -r" shows them.
 
    To add one yourself:            route 192.168.1.0 255.255.255.0
    To ignore the server's routes:  route-nopull
@@ -531,7 +531,8 @@ To use only yours, and ignore those of the server, add this as well:
 
 The script uses at most three IPv4 servers.  It cannot send only some names to
 the VPN's servers, and does not support encrypted DNS.  Programs that are
-already running may have to be started again to notice the change.
+already running may have to be started again to notice the change.  It works
+with CMD.EXE and with 4OS2.
 
 
 ===============================================================================
@@ -746,6 +747,8 @@ FROM OPENVPN.EXE
       that "tls-crypt" or "tls-auth" is the same on both ends.
    AUTH_FAILED
       The server refused the user name or password.
+   Unrecognized option ... block-outside-dns
+      Harmless.  The server sends a setting that is only for Windows.
    Bad backslash usage
       See "FILE NAMES" in section 9.
 

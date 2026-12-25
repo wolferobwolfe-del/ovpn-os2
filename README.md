@@ -89,9 +89,10 @@ On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand:
 - `dev tap` and `dev tun` (net30): ping up to 6000 bytes in both directions without loss, a 3 MB file
   copied both ways and compared, and reconnecting without a reboot. The other end was this port built
   for Windows, with a Linux TCP/IP stack behind it.
-- `.cmd` scripts and their variables, and `dns-updown.cmd` on a test copy of `RESOLV2`
-- `dev tun` (subnet) to an OpenVPN server on the Internet, with pushed routes for all traffic: pings
-  through the tunnel answered
+- `.cmd` scripts and their variables (`CMD.EXE` and 4OS2)
+- `dev tun` (subnet) to an OpenVPN server on the Internet, with pushed routes for all traffic and
+  `dns-updown.cmd`: pings, name lookups and a web page work, and disconnecting removes the routes and
+  restores `RESOLV2`
 
 On Windows, the compiled OS/2 object files were linked, unchanged, with
 `tests/shim_nt.c`, which maps the OS/2 socket and `Dos*` calls to Windows and imitates the TAP
@@ -111,8 +112,8 @@ services imitated (`wmake test` in `driver/`).
 
 Separately, the 29 mbedTLS self-tests that were run pass with the same compiler options.
 
-**Not tested on OS/2:** installing the driver through MPTS,
-removing routes, host name lookup, `--daemon`, `--plugin`, `--port-share`, `--multihome`, real hardware,
+**Not tested on OS/2:** installing the driver through MPTS, host names in `remote`,
+`--daemon`, `--plugin`, `--port-share`, `--multihome`, real hardware,
 and the quality of the timing-based entropy.
 
 The TAP device name and IOCTLs follow the published OS/2 patch for OpenVPN 2.2.2
