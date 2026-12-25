@@ -242,6 +242,7 @@ int ovpn_os2_set_nonblock(int sd);
 bool ovpn_os2_default_gateway(uint32_t *gw, uint32_t *mask, char *iface);
 /* Addresses of all interfaces, host byte order.  Returns how many, or -1. */
 int ovpn_os2_local_addrs(uint32_t *out, int max, int skip_if);
+int ovpn_os2_flush_arp(const char *iface);
 /* A connected pair of local stream sockets */
 bool ovpn_os2_socketpair(int sd[2]);
 

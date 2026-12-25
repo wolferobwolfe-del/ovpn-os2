@@ -6340,6 +6340,7 @@ open_tun(const char *dev, const char *dev_type, const char *dev_node, struct tun
     tt->actual_name = string_alloc(dev_node ? dev_node : iface, NULL);
     msg(M_INFO, "TAP device OVPNET$ opened as %s%s", tt->actual_name,
         tt->type == DEV_TYPE_TUN ? " (dev tun over Ethernet)" : "");
+    ovpn_os2_flush_arp(tt->actual_name);
 }
 
 void

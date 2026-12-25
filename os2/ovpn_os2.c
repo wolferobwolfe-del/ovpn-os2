@@ -14,6 +14,7 @@
 #include <conio.h>
 #include <sys/timeb.h>
 #include <net/route.h>
+#include <net/if_arp.h>
 #include <direct.h>
 #include <dos.h>
 #include "dlfcn.h"
@@ -668,6 +669,65 @@ ovpn_os2_local_addrs(uint32_t *out, int max, int skip_if)
     }
     free(at);
     return found;
+}
+
+/* What SIOSTATARP returns on TCP/IP 4.3: struct oarptab of <netinet/if_ether.h>
+ * lacks the local address.  An entry with address 0 ends the table. */
+#pragma pack(push, 1)
+struct arp_entry
+{
+    uint32_t addr, local;
+    uint8_t mac[6], timer, flags;
+    uint32_t hold;
+    uint16_t rcf, rseg[8];
+    uint32_t millisec;
+    uint16_t interface;                 /* lan0 is 1 */
+};
+#pragma pack(pop)
+
+/* Forget the hardware addresses TCP/IP has learned on interface lanN.  A tap
+ * server gets a new one when it restarts, and frames to the old one are lost.
+ * Entries made by hand (arp -s) stay.  Returns the number removed. */
+int
+ovpn_os2_flush_arp(const char *iface)
+{
+    struct arp_entry *t;
+    int s, i, removed = 0;
+
+    if (strnicmp(iface, "lan", 3) || !isdigit((unsigned char)iface[3]))
+    {
+        return 0;
+    }
+    t = calloc(1, 65536);
+    s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (t && s >= 0 && os2_ioctl(s, SIOSTATARP, (char *)t, 65535) >= 0)
+    {
+        for (i = 0; i < 65535 / (int)sizeof(*t) && t[i].addr; ++i)
+        {
+            struct arpreq req;
+            struct sockaddr_in *a = (struct sockaddr_in *)&req.arp_pa;
+            if (t[i].interface != atoi(iface + 3) + 1 || (t[i].flags & ATF_PERM))
+            {
+                continue;
+            }
+            memset(&req, 0, sizeof(req));
+            a->sin_len = sizeof(*a);
+            a->sin_family = AF_INET;
+            a->sin_addr.s_addr = t[i].addr;
+            req.arp_ha.sa_len = sizeof(req.arp_ha);
+            req.arp_ha.sa_family = AF_UNSPEC;
+            if (os2_ioctl(s, SIOCDARP, (char *)&req, sizeof(req)) >= 0)
+            {
+                ++removed;
+            }
+        }
+    }
+    if (s >= 0)
+    {
+        soclose(s);
+    }
+    free(t);
+    return removed;
 }
 
 /* ================= signals ================= */

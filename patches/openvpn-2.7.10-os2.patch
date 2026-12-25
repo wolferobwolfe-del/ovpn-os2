@@ -311,7 +311,7 @@ index 6235d0d..e340bef 100644
          }
          else
 diff --git a/src/openvpn/init.c b/src/openvpn/init.c
-index e88327f..5945b16 100644
+index e88327f..36e3641 100644
 --- a/src/openvpn/init.c
 +++ b/src/openvpn/init.c
 @@ -1160,6 +1160,12 @@ possibly_become_daemon(const struct options *options)
@@ -327,6 +327,18 @@ index e88327f..5945b16 100644
  
  #if defined(__APPLE__) && defined(__clang__)
  #pragma clang diagnostic push
+@@ -1972,6 +1978,11 @@ do_open_tun(struct context *c, int *error_flags)
+     {
+         msg(M_INFO, "Preserving previous TUN/TAP instance: %s", c->c1.tuntap->actual_name);
+ 
++#ifdef TARGET_OS2
++        /* the server may have restarted with a new hardware address */
++        ovpn_os2_flush_arp(c->c1.tuntap->actual_name);
++#endif
++
+         /* explicitly set the ifconfig_* env vars */
+         do_ifconfig_setenv(c->c1.tuntap, c->c2.es);
+ 
 diff --git a/src/openvpn/openvpn.c b/src/openvpn/openvpn.c
 index 3a2a66a..727552a 100644
 --- a/src/openvpn/openvpn.c
@@ -1123,7 +1135,7 @@ index 582e130..99cdf4d 100644
  #else
  #define POLL 0
 diff --git a/src/openvpn/tun.c b/src/openvpn/tun.c
-index 91ef6cb..2cc812a 100644
+index 91ef6cb..7508b7e 100644
 --- a/src/openvpn/tun.c
 +++ b/src/openvpn/tun.c
 @@ -1547,6 +1547,24 @@ do_ifconfig_ipv4(struct tuntap *tt, const char *ifname, int tun_mtu, const struc
@@ -1170,7 +1182,7 @@ index 91ef6cb..2cc812a 100644
  static void
  close_tun_generic(struct tuntap *tt)
  {
-@@ -6289,6 +6308,66 @@ ipset2ascii_all(struct gc_arena *gc)
+@@ -6289,6 +6308,67 @@ ipset2ascii_all(struct gc_arena *gc)
      return BSTR(&out);
  }
  
@@ -1206,6 +1218,7 @@ index 91ef6cb..2cc812a 100644
 +    tt->actual_name = string_alloc(dev_node ? dev_node : iface, NULL);
 +    msg(M_INFO, "TAP device OVPNET$ opened as %s%s", tt->actual_name,
 +        tt->type == DEV_TYPE_TUN ? " (dev tun over Ethernet)" : "");
++    ovpn_os2_flush_arp(tt->actual_name);
 +}
 +
 +void

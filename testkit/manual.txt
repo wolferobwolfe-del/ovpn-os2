@@ -732,10 +732,9 @@ ARCAOS HANGS AT THE LOGO AFTER A RESTART
    down, switching the virtual machine off and starting it again helped.
 
 THE TUNNEL IS UP, BUT NOTHING ANSWERS
-   - "arp -a": is there an old entry?  After dev tun, TCP/IP remembers the
-     address 6:4f:56:50:4e:1 for the other end.  If you then use dev tap with
-     the same IP address, packets go to the wrong place.  Remove the entry,
-     here for 10.8.0.1:   arp -d 10.8.0.1
+   - "arp -a": is there an old entry for the other end?  OpenVPN removes old
+     entries of its adapter when it connects, but not those made by hand with
+     "arp -s".  Remove such an entry, here for 10.8.0.1:   arp -d 10.8.0.1
    - Do both ends use the same "dev"?
    - "netstat -r": does the address go through the right lanN?
    - Is the network inside the VPN the same as your own, for example

@@ -1978,6 +1978,11 @@ do_open_tun(struct context *c, int *error_flags)
     {
         msg(M_INFO, "Preserving previous TUN/TAP instance: %s", c->c1.tuntap->actual_name);
 
+#ifdef TARGET_OS2
+        /* the server may have restarted with a new hardware address */
+        ovpn_os2_flush_arp(c->c1.tuntap->actual_name);
+#endif
+
         /* explicitly set the ifconfig_* env vars */
         do_ifconfig_setenv(c->c1.tuntap, c->c2.es);
 
