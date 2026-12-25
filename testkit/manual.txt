@@ -88,6 +88,13 @@ ArcaOS has also connected to an OpenVPN server on the Internet, with all
 traffic through the VPN.  Pings, name lookups and a web page worked, and
 disconnecting restored the routes and the DNS settings.
 
+This version also has nine fixes that OpenVPN and Mbed TLS made after their
+releases 2.7.10 and 3.6.8.  Two of them matter if you check certificates: a
+wrong "remote-cert-ku" value now stops the program instead of being ignored,
+and with two "crl-verify" lines the last one counts.  Before, a directory
+followed by a file let revoked certificates in.  README.md in the source
+repository lists all nine.
+
 Real hardware and other versions of OS/2 have not been tried.
 
 
@@ -868,7 +875,8 @@ variable WATCOM points:
 
          build.cmd          builds openvpn.exe and ovpntap.os2
          mkkit.ps1          packs this package, dist\ovpnos2.zip
-         build.cmd clean    removes the results
+         build.cmd clean    removes the results; run it before building again
+                            when a header of OpenVPN or Mbed TLS has changed
 
 The repository holds the driver, the OS/2 layer, the patches, and the sources
 of OpenVPN, Mbed TLS, LZO and LZ4 that were used.

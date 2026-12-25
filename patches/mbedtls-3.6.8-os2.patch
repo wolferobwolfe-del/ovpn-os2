@@ -14,7 +14,7 @@ index e33fdf7..170129f 100644
      return mbedtls_asn1_traverse_sequence_of(
          p, end, 0xFF, tag, 0, 0,
 diff --git a/library/bignum.c b/library/bignum.c
-index f6b8f99..84bd343 100644
+index d91c232..831c5d8 100644
 --- a/library/bignum.c
 +++ b/library/bignum.c
 @@ -86,7 +86,9 @@ int mbedtls_mpi_lt_mpi_ct(const mbedtls_mpi *X,

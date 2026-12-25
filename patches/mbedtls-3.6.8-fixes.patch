@@ -1,0 +1,89 @@
+From 73ed04a739f2bbcf8d4cc49adcb5e8c821a9c416 Mon Sep 17 00:00:00 2001
+From: Hansaem Wi <hansaemw@gmail.com>
+Date: Fri, 13 Nov 2026 09:39:34 +0900
+Subject: [PATCH] Zeroize the temporary buffer in mbedtls_mpi_gcd_modinv_odd()
+
+The buffer holds intermediate values of the modular inverse, so
+mbedtls_mpi_inv_mod() left the inverse in freed heap memory, and RSA
+key generation left the CRT coefficient QP there.
+
+Backport of Mbed-TLS/TF-PSA-Crypto#960.
+
+Assisted-by: Claude Code:claude-opus-5-5
+Signed-off-by: Hansaem Wi <hansaemw@gmail.com>
+---
+ ChangeLog.d/fix-gcd-modinv-zeroization.txt | 5 +++++
+ library/bignum.c                           | 2 +-
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+ create mode 100644 ChangeLog.d/fix-gcd-modinv-zeroization.txt
+
+diff --git a/ChangeLog.d/fix-gcd-modinv-zeroization.txt b/ChangeLog.d/fix-gcd-modinv-zeroization.txt
+new file mode 100644
+index 00000000000..c7c3ec765ce
+--- /dev/null
++++ b/ChangeLog.d/fix-gcd-modinv-zeroization.txt
+@@ -0,0 +1,5 @@
++Security
++   * Zeroize the temporary buffer of mbedtls_mpi_gcd_modinv_odd() before
++     freeing it. The buffer holds intermediate values of the modular
++     inverse, so mbedtls_mpi_inv_mod() left the inverse in freed heap
++     memory, and RSA key generation left the CRT coefficient QP there.
+diff --git a/library/bignum.c b/library/bignum.c
+index f6b8f999812..d91c232a692 100644
+--- a/library/bignum.c
++++ b/library/bignum.c
+@@ -1814,7 +1814,7 @@ int mbedtls_mpi_gcd_modinv_odd(mbedtls_mpi *G,
+ 
+ cleanup:
+     mbedtls_mpi_free(&local_g);
+-    mbedtls_free(T);
++    mbedtls_mpi_zeroize_and_free(T, N->n * T_factor);
+     return ret;
+ }
+ 
+From f83aab703f2cc3fad39f6d21f2931f7a73af95f7 Mon Sep 17 00:00:00 2001
+From: Chakshu Gupta <chakshugupta2000@gmail.com>
+Date: Sun, 31 May 2026 19:49:05 +0530
+Subject: [PATCH] fix: zeroize stack buffer containing private key in
+ deterministic ECDSA
+
+In mbedtls_ecdsa_sign_det_restartable(), the local buffer data[]
+holds the raw private key d (via mbedtls_mpi_write_binary) for
+HMAC-DRBG seeding per RFC 6979. After use, the buffer was not
+cleared, leaving up to 66 bytes of key material on the stack.
+
+Add mbedtls_platform_zeroize(data, sizeof(data)) in the cleanup
+path, consistent with the practice in hmac_drbg.c and rsa.c
+which zeroize their sensitive local buffers.
+
+Signed-off-by: Chakshu Gupta <chakshugupta2000@gmail.com>
+Backport-of: https://github.com/Mbed-TLS/TF-PSA-Crypto/pull/798
+---
+ ChangeLog.d/zeroize-ecdsa-stack.txt | 5 +++++
+ library/ecdsa.c                     | 1 +
+ 2 files changed, 6 insertions(+)
+ create mode 100644 ChangeLog.d/zeroize-ecdsa-stack.txt
+
+diff --git a/ChangeLog.d/zeroize-ecdsa-stack.txt b/ChangeLog.d/zeroize-ecdsa-stack.txt
+new file mode 100644
+index 00000000000..fce5fed7d47
+--- /dev/null
++++ b/ChangeLog.d/zeroize-ecdsa-stack.txt
+@@ -0,0 +1,5 @@
++Security
++   * Zeroize the stack buffer containing the private key in
++     mbedtls_ecdsa_sign_det_restartable() after use for HMAC-DRBG seeding.
++     Previously, up to 66 bytes of key material remained on the stack until
++     overwritten by subsequent calls.
+diff --git a/library/ecdsa.c b/library/ecdsa.c
+index 809b42b0710..aa308266326 100644
+--- a/library/ecdsa.c
++++ b/library/ecdsa.c
+@@ -552,6 +552,7 @@ int mbedtls_ecdsa_sign_det_restartable(mbedtls_ecp_group *grp,
+ #endif /* MBEDTLS_ECDSA_SIGN_ALT */
+ 
+ cleanup:
++    mbedtls_platform_zeroize(data, sizeof(data));
+     mbedtls_hmac_drbg_free(&rng_ctx);
+     mbedtls_mpi_free(&h);
+ 

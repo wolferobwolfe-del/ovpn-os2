@@ -1,0 +1,905 @@
+From 82718af77430fa7aa77f3bbd8f27b749840b95e1 Mon Sep 17 00:00:00 2001
+From: Razvan Cojocaru <razvanc@mailbox.org>
+Date: Mon, 14 Dec 2026 11:55:20 +0100
+Subject: [PATCH] options: reject --hand-window 0
+
+--hand-window was parsed with positive_atoi(), which accepts 0. A UDP
+server then divided by zero in calculate_session_id_hmac() when the
+first client reset arrived, and no handshake could complete within 0
+seconds anyway.
+
+Require a value of at least 1, like --tls-timeout.
+
+Change-Id: I47e133147b8ad74188fb226a8f200e05c0cedbe0
+Signed-off-by: Razvan Cojocaru <razvanc@mailbox.org>
+Acked-by: Gert Doering <gert@greenie.muc.de>
+Gerrit URL: https://gerrit.openvpn.net/c/openvpn/+/2401
+Message-Id: <20261214105525.395-1-gert@greenie.muc.de>
+URL: https://www.mail-archive.com/openvpn-devel@lists.sourceforge.net/msg42690.html
+Signed-off-by: Gert Doering <gert@greenie.muc.de>
+(cherry picked from commit 4f2f0b7c5c4c149fad35b9639c91185c5b91d7d2)
+---
+ src/openvpn/options.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/openvpn/options.c b/src/openvpn/options.c
+index a0a962eccea..34a9100f81b 100644
+--- a/src/openvpn/options.c
++++ b/src/openvpn/options.c
+@@ -9009,7 +9009,10 @@ add_option(struct options *options, char *p[], bool is_inline, const char *file,
+     else if (streq(p[0], "hand-window") && p[1] && !p[2])
+     {
+         VERIFY_PERMISSION(OPT_P_TLS_PARMS);
+-        options->handshake_window = positive_atoi(p[1], msglevel);
++        if (!atoi_constrained(p[1], &options->handshake_window, p[0], 1, INT_MAX, msglevel))
++        {
++            goto err;
++        }
+     }
+     else if (streq(p[0], "tran-window") && p[1] && !p[2])
+     {
+From 4b03ad4edfed02be89843eec1ae47cdaac5391b5 Mon Sep 17 00:00:00 2001
+From: Max Fillinger <max@max-fillinger.net>
+Date: Wed, 16 Dec 2026 07:57:39 +0100
+Subject: [PATCH] Check that remote-cert-ku is parsed correctly
+
+If an invalid remote-cert-ku was specified in the configuration, it
+could lead to OpenVPN silently ignoring the option and accepting
+remote certificates with any (or no) key usage bits. Replace the sscanf
+call with strtoul and verify that the value makes sense.
+
+Github: OpenVPN/openvpn/issues/1172
+Reported-by: Liheng Ji <jiliheng0123@gmail.com>
+Change-Id: Ia780b2e1d33d72fe2ff38bca6561198d29c8f53d
+Signed-off-by: Max Fillinger <max@max-fillinger.net>
+Acked-by: Razvan Cojocaru <razvanc@mailbox.org>
+Gerrit URL: https://gerrit.openvpn.net/c/openvpn/+/2416
+Message-Id: <20261216065746.12487-1-gert@greenie.muc.de>
+URL: https://lore.kernel.org/openvpn-devel/20261216065746.12487-1-gert@greenie.muc.de
+Signed-off-by: Gert Doering <gert@greenie.muc.de>
+(cherry picked from commit cdc1b5b24ee691b9a78f45d288fd62a383d6dd47)
+---
+ src/openvpn/options.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/src/openvpn/options.c b/src/openvpn/options.c
+index 34a9100f81b..f4a170644b7 100644
+--- a/src/openvpn/options.c
++++ b/src/openvpn/options.c
+@@ -8936,7 +8936,16 @@ add_option(struct options *options, char *p[], bool is_inline, const char *file,
+         size_t j;
+         for (j = 1; j < MAX_PARMS && p[j] != NULL; ++j)
+         {
+-            sscanf(p[j], "%x", &(options->remote_cert_ku[j - 1]));
++            char *endptr = NULL;
++            unsigned long val = strtoul(p[j], &endptr, 16);
++
++            /* The value should be one byte in hexadecimal. */
++            if (val == 0 || val > 255 || *endptr != '\0')
++            {
++                msg(msglevel, "Invalid remote-cert-ku: \"%s\"", p[j]);
++                goto err;
++            }
++            options->remote_cert_ku[j - 1] = (unsigned int)val;
+         }
+         if (j == 1)
+         {
+From 3976920a226bcd27a4d7bc0e6f5b60fc23ef3c60 Mon Sep 17 00:00:00 2001
+From: Robson Pereira <robsonapwork@gmail.com>
+Date: Tue, 15 Dec 2026 23:10:22 +0100
+Subject: [PATCH] options: let a later --crl-verify reset directory mode
+
+"crl-verify <dir> dir" sets SSLF_CRL_VERIFY_DIR, but a later
+"crl-verify <file>" only replaced the path and kept the flag. OpenVPN
+then treated the CRL file as a CRL directory: the file was never
+loaded, and the per-certificate lookup of "<file>/<serial>" always
+fails, which verify_check_crl_dir() takes as "not revoked".
+
+In most setups the startup access check catches this, because it
+wants the "directory" to be executable, so OpenVPN refuses to start
+with a confusing error. If the CRL file happens to have an execute
+bit, OpenVPN starts and accepts revoked certificates.
+
+Clear the flag for every --crl-verify, so the last one wins, mode
+included.
+
+Tested with a p2p TLS server and client (--dev null) and a revoked
+client certificate: with "crl-verify <dir> dir" followed by
+"crl-verify crl.pem", OpenVPN used to refuse to start, or, with
+crl.pem made executable, accepted the revoked client. Now it starts,
+loads crl.pem and rejects the revoked client while still accepting a
+valid one. A single --crl-verify, and file followed by dir, behave as
+before.
+
+GitHub: closes OpenVPN/openvpn#1177
+Assisted-by: Claude Code:claude-opus-5-5
+Change-Id: Id18f39e6310a85b372c638d982f6dfb79d697760
+Signed-off-by: Robson Pereira <robsonapwork@gmail.com>
+Acked-by: Razvan Cojocaru <razvanc@mailbox.org>
+Gerrit URL: https://gerrit.openvpn.net/c/openvpn/+/2439
+Message-Id: <20261215221028.20848-1-gert@greenie.muc.de>
+URL: https://www.mail-archive.com/openvpn-devel@lists.sourceforge.net/msg42735.html
+Signed-off-by: Gert Doering <gert@greenie.muc.de>
+(cherry picked from commit 992462beaa7acd739da6bc0d63b5c1426e56c0e1)
+---
+ src/openvpn/options.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/openvpn/options.c b/src/openvpn/options.c
+index f4a170644b7..4d06a6ff23c 100644
+--- a/src/openvpn/options.c
++++ b/src/openvpn/options.c
+@@ -8844,6 +8844,8 @@ add_option(struct options *options, char *p[], bool is_inline, const char *file,
+     else if (streq(p[0], "crl-verify") && p[1] && ((p[2] && streq(p[2], "dir")) || !p[2]))
+     {
+         VERIFY_PERMISSION(OPT_P_GENERAL | OPT_P_INLINE);
++        /* the last --crl-verify wins, including its mode */
++        options->ssl_flags &= ~SSLF_CRL_VERIFY_DIR;
+         if (p[2] && streq(p[2], "dir"))
+         {
+             options->ssl_flags |= SSLF_CRL_VERIFY_DIR;
+From 252710d5e92f2cdf6c5a38ad0f0e1c2cb0016240 Mon Sep 17 00:00:00 2001
+From: Razvan Cojocaru <razvanc@mailbox.org>
+Date: Tue, 15 Dec 2026 13:39:01 +0100
+Subject: [PATCH] ssl: don't report a missing string length as success
+
+read_string() negated the result of buf_read_u16(), so a length that
+couldn't be read (-1) came back as 1, a successful read of an empty
+string. A key method 2 message that ended before the options, username
+or password was accepted as if they had been sent.
+
+Return -1 when the length can't be read and handle a zero length
+separately. Document where each result leaves the buffer.
+
+Change-Id: I5d5781c81fbea73833a9bd6196c583fa18973a57
+Signed-off-by: Razvan Cojocaru <razvanc@mailbox.org>
+Acked-by: Frank Lichtenheld <frank@lichtenheld.com>
+Gerrit URL: https://gerrit.openvpn.net/c/openvpn/+/2397
+Message-Id: <20261215123906.28129-1-gert@greenie.muc.de>
+URL: https://lore.kernel.org/openvpn-devel/20261215123906.28129-1-gert@greenie.muc.de
+Signed-off-by: Gert Doering <gert@greenie.muc.de>
+(cherry picked from commit a1f7c31978bf0e7676c8d4f0d8b5506b49ec91b7)
+---
+ src/openvpn/ssl.c | 25 ++++++++++++++++++-------
+ 1 file changed, 18 insertions(+), 7 deletions(-)
+
+diff --git a/src/openvpn/ssl.c b/src/openvpn/ssl.c
+index a102ade29e3..e888bc06a50 100644
+--- a/src/openvpn/ssl.c
++++ b/src/openvpn/ssl.c
+@@ -1872,20 +1872,31 @@ write_string(struct buffer *buf, const char *str, const int maxlen)
+  * buffer \c buf. Will return the non-negative value if reading was successful.
+  * The returned value will include the trailing 0 byte.
+  *
+- * If the message is over the capacity or could not be read
+- * it will return the negative length that was in the
+- * header and try to skip the string. If the string cannot be skipped, the
+- * buf will stay at the current position or position + 2
++ * If the header itself cannot be read, -1 is returned and the buffer stays
++ * at the current position. If the length reported by the header is zero,
++ * zero is returned and the buffer is at position + 2. If the length reported
++ * by the header is bigger than @p capacity, \c -length is returned and the
++ * buffer is either at position + 2 + length or position + 2 (depending on
++ * whether @c length is also bigger than the length of the buffer). If the
++ * length reported by the header is not bigger than @p capacity but the
++ * string cannot be read, \c -length is returned and the buffer is at
++ * position + 2.
+  */
+ static int
+ read_string(struct buffer *buf, char *str, const unsigned int capacity)
+ {
+     const int len = buf_read_u16(buf);
+-    if (len < 1 || len > (int)capacity)
++    if (len < 0)
++    {
++        return -1;
++    }
++    if (len == 0)
++    {
++        return 0;
++    }
++    if (len > (int)capacity)
+     {
+         buf_advance(buf, len);
+-
+-        /* will also return 0 for a no string being present */
+         return -len;
+     }
+     if (!buf_read(buf, str, len))
+From 7f6b6c0a1cb9a38fa4ee79d3811c2ac96e908fff Mon Sep 17 00:00:00 2001
+From: Razvan Cojocaru <razvanc@mailbox.org>
+Date: Wed, 16 Dec 2026 08:00:19 +0100
+Subject: [PATCH] ssl_verify: don't leave the password in the env on early
+ plugin return
+
+verify_user_pass_plugin() put the password in the session's env set and
+then returned early if the auth control files could not be created,
+without deleting it again. Set it only once the plugin is about to be
+called.
+
+Broken since 3e0fd2b0 ("Don't throw fatal errors from create_temp_file()").
+
+Change-Id: Id3ad7f6ca907cbeba30e9f37236f75952c179b2d
+Signed-off-by: Razvan Cojocaru <razvanc@mailbox.org>
+Acked-by: Max Fillinger <max@max-fillinger.net>
+Gerrit URL: https://gerrit.openvpn.net/c/openvpn/+/2436
+Message-Id: <20261216070026.12722-1-gert@greenie.muc.de>
+URL: https://www.mail-archive.com/openvpn-devel@lists.sourceforge.net/msg42741.html
+Signed-off-by: Gert Doering <gert@greenie.muc.de>
+(cherry picked from commit c53999410d9d29c009e60e3d4ca1fb85cb92041b)
+---
+ src/openvpn/ssl_verify.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/openvpn/ssl_verify.c b/src/openvpn/ssl_verify.c
+index 50a7ff511cd..ef44c120190 100644
+--- a/src/openvpn/ssl_verify.c
++++ b/src/openvpn/ssl_verify.c
+@@ -1483,9 +1483,6 @@ verify_user_pass_plugin(struct tls_session *session, struct tls_multi *multi,
+     int retval = OPENVPN_PLUGIN_FUNC_ERROR;
+     struct key_state *ks = &session->key[KS_PRIMARY]; /* primary key */
+ 
+-    /* set password in private env space */
+-    setenv_str(session->opt->es, "password", up->password);
+-
+     /* generate filename for deferred auth control file */
+     if (!key_state_gen_auth_control_files(&ks->plugin_auth, session->opt))
+     {
+@@ -1496,6 +1493,9 @@ verify_user_pass_plugin(struct tls_session *session, struct tls_multi *multi,
+         return retval;
+     }
+ 
++    /* set password in private env space */
++    setenv_str(session->opt->es, "password", up->password);
++
+     /* call command */
+     retval = plugin_call(session->opt->plugins, OPENVPN_PLUGIN_AUTH_USER_PASS_VERIFY, NULL, NULL,
+                          session->opt->es);
+From c6d12676b1375423bf4de7dc9918a87d18db4cad Mon Sep 17 00:00:00 2001
+From: Alejandro Pacheco <alepacheco99@gmail.com>
+Date: Sun, 20 Dec 2026 10:40:49 +0100
+Subject: [PATCH] Keep the outgoing control packet in a buffer owned by
+ tls_multi
+
+tls_multi_process() returns the outgoing control packet in to_link.
+Until now to_link pointed into memory owned by a session or key state:
+the reliable send buffer, ks->ack_write_buf, or the tls_wrap or
+tls_wrap_reneg work buffer.  When that session or key state was freed
+or reset before the packet was written to the link, to_link was left
+pointing to freed memory.  This caused CVE-2023-46850, CVE-2026-40215,
+CVE-2026-12996, CVE-2026-13117 and CVE-2026-84471.
+
+The fixes so far added check_session_buf_not_used() and
+check_keystate_buf_not_used(), which compare to_link against a list of
+the buffers of a session or key state before it is freed and drop the
+packet on a match.  This only works as long as the list names every
+buffer a packet can end up in and every caller that frees a session or
+key state passes to_link down: key_state_soft_reset() is called without
+it from tls_pre_decrypt() and tls_session_soft_reset().
+
+Fix the ownership instead.  write_control_auth() now copies the
+finished packet into a buffer the caller owns, and tls_multi_process()
+returns it in multi->to_link_buf, which lives as long as the tls_multi,
+like multi->to_link_addr already does for the address.  Freeing or
+moving sessions and key states no longer affects a pending packet, so
+the checks and the to_link parameters of key_state_free(),
+tls_session_free(), move_session(), reset_session() and
+key_state_soft_reset() are removed.  A packet that is pending when its
+session is freed is now sent instead of dropped; the peer handles it
+like any late packet of that session.
+
+The copy costs one memcpy of a control channel packet.  The new unit
+test checks that the packet written by write_control_auth() stays
+intact and valid after the buffers it was built from are overwritten,
+with no wrapping, tls-auth and tls-crypt.
+
+Change-Id: I379c36e1557178d22d3ee27cd6ed51b5c3a2e793
+Signed-off-by: Alejandro Pacheco <alepacheco99@gmail.com>
+Gerrit URL: https://gerrit.openvpn.net/c/openvpn/+/2002
+Message-Id: <20261220094055.7017-1-gert@greenie.muc.de>
+URL: https://www.mail-archive.com/openvpn-devel@lists.sourceforge.net/msg42820.html
+Signed-off-by: Gert Doering <gert@greenie.muc.de>
+(cherry picked from commit b9612ed53cc11485279db31f9e9a67ba5d892b1e)
+---
+ src/openvpn/ssl.c                   | 169 +++++-----------------------
+ src/openvpn/ssl_common.h            |   7 ++
+ src/openvpn/ssl_pkt.c               |  20 +++-
+ src/openvpn/ssl_pkt.h               |  25 +++-
+ tests/unit_tests/openvpn/test_pkt.c | 105 ++++++++++++++++-
+ 5 files changed, 178 insertions(+), 148 deletions(-)
+
+diff --git a/src/openvpn/ssl.c b/src/openvpn/ssl.c
+index e888bc06a50..54def1158fc 100644
+--- a/src/openvpn/ssl.c
++++ b/src/openvpn/ssl.c
+@@ -95,14 +95,6 @@ show_tls_performance_stats(void)
+ 
+ #endif /* ifdef MEASURE_TLS_HANDSHAKE_STATS */
+ 
+-/* forward decleration since tls_process needs this function prototype */
+-static void
+-check_session_buf_not_used(struct buffer *to_link, struct tls_session *session);
+-
+-static void
+-check_keystate_buf_not_used(struct buffer *to_link, const struct key_state *ks);
+-
+-
+ /**
+  * Limit the reneg_bytes value when using a small-block (<128 bytes) cipher.
+  *
+@@ -910,15 +902,10 @@ key_state_init(struct tls_session *session, struct key_state *ks)
+  *                       cleaned up.
+  * @param clear        - Whether the memory allocated for the \a ks object
+  *                       should be overwritten with 0s.
+- *
+- * @param to_link      - if not NULL, check that the buffer does not contain
+- *                       any pointer to one of the internal structs of ks
+  */
+ static void
+-key_state_free(struct key_state *ks, bool clear, struct buffer *to_link)
++key_state_free(struct key_state *ks, bool clear)
+ {
+-    check_keystate_buf_not_used(to_link, ks);
+-
+     ks->state = S_UNDEF;
+ 
+     key_state_ssl_free(&ks->ks_ssl);
+@@ -1066,14 +1053,10 @@ tls_session_init(struct tls_multi *multi, struct tls_session *session)
+  *                       object should be overwritten with 0s. This
+  *                       implicitly sets many states to 0/false,
+  *                       e.g. the validity of the keys in the structure
+- * @param to_link      - if not NULL, check that the buffer does not contain
+- *                       any pointer to one of the internal structs of ks
+- *
+  */
+ static void
+-tls_session_free(struct tls_session *session, bool clear, struct buffer *to_link)
++tls_session_free(struct tls_session *session, bool clear)
+ {
+-    check_session_buf_not_used(to_link, session);
+     tls_wrap_free(&session->tls_wrap);
+     tls_wrap_free(&session->tls_wrap_reneg);
+ 
+@@ -1082,7 +1065,7 @@ tls_session_free(struct tls_session *session, bool clear, struct buffer *to_link
+         /* we don't need clear=true for this call since
+          * the structs are part of session and get cleared
+          * as part of session */
+-        key_state_free(&session->key[i], false, to_link);
++        key_state_free(&session->key[i], false);
+     }
+ 
+     free(session->common_name);
+@@ -1101,16 +1084,14 @@ tls_session_free(struct tls_session *session, bool clear, struct buffer *to_link
+ 
+ 
+ static void
+-move_session(struct tls_multi *multi, int dest, int src, bool reinit_src,
+-             struct buffer *to_link)
++move_session(struct tls_multi *multi, int dest, int src, bool reinit_src)
+ {
+-    check_session_buf_not_used(to_link, &multi->session[dest]);
+     msg(D_TLS_DEBUG_LOW, "TLS: move_session: dest=%s src=%s reinit_src=%d",
+         session_index_name(dest), session_index_name(src), reinit_src);
+     ASSERT(src != dest);
+     ASSERT(src >= 0 && src < TM_SIZE);
+     ASSERT(dest >= 0 && dest < TM_SIZE);
+-    tls_session_free(&multi->session[dest], false, to_link);
++    tls_session_free(&multi->session[dest], false);
+     multi->session[dest] = multi->session[src];
+ 
+     if (reinit_src)
+@@ -1126,9 +1107,9 @@ move_session(struct tls_multi *multi, int dest, int src, bool reinit_src,
+ }
+ 
+ static void
+-reset_session(struct tls_multi *multi, struct tls_session *session, struct buffer *to_link)
++reset_session(struct tls_multi *multi, struct tls_session *session)
+ {
+-    tls_session_free(session, false, to_link);
++    tls_session_free(session, false);
+     tls_session_init(multi, session);
+ }
+ 
+@@ -1199,6 +1180,8 @@ void
+ tls_multi_init_finalize(struct tls_multi *multi, int tls_mtu)
+ {
+     tls_init_control_channel_frame_parameters(&multi->opt.frame, tls_mtu);
++    multi->to_link_buf = alloc_buf((size_t)BUF_SIZE(&multi->opt.frame));
++
+     /* initialize the active and untrusted sessions */
+ 
+     tls_session_init(multi, &multi->session[TM_ACTIVE]);
+@@ -1281,9 +1264,11 @@ tls_multi_free(struct tls_multi *multi, bool clear)
+ 
+     for (int i = 0; i < TM_SIZE; ++i)
+     {
+-        tls_session_free(&multi->session[i], false, NULL);
++        tls_session_free(&multi->session[i], false);
+     }
+ 
++    free_buf(&multi->to_link_buf);
++
+     if (clear)
+     {
+         secure_memzero(multi, sizeof(*multi));
+@@ -1813,13 +1798,13 @@ flush_payload_buffer(struct key_state *ks)
+  * active key.
+  */
+ static void
+-key_state_soft_reset(struct tls_session *session, struct buffer *to_link)
++key_state_soft_reset(struct tls_session *session)
+ {
+     struct key_state *ks = &session->key[KS_PRIMARY];        /* primary key */
+     struct key_state *ks_lame = &session->key[KS_LAME_DUCK]; /* retiring key */
+ 
+     ks->must_die = now + session->opt->transition_window;    /* remaining lifetime of old key */
+-    key_state_free(ks_lame, false, to_link);
++    key_state_free(ks_lame, false);
+     *ks_lame = *ks;
+ 
+     key_state_init(session, ks);
+@@ -1830,7 +1815,7 @@ key_state_soft_reset(struct tls_session *session, struct buffer *to_link)
+ void
+ tls_session_soft_reset(struct tls_multi *tls_multi)
+ {
+-    key_state_soft_reset(&tls_multi->session[TM_ACTIVE], NULL);
++    key_state_soft_reset(&tls_multi->session[TM_ACTIVE]);
+ }
+ 
+ /*
+@@ -2878,18 +2863,15 @@ tls_process_state(struct tls_multi *multi, struct tls_session *session, struct b
+ 
+         struct buffer *buf = reliable_send(ks->send_reliable, &opcode);
+         ASSERT(buf);
+-        struct buffer b = *buf;
+         INCR_SENT;
+ 
+-        write_control_auth(session, ks, &b, to_link_addr, opcode, CONTROL_SEND_ACK_MAX, true);
+-        *to_link = b;
++        write_control_auth(session, ks, buf, &multi->to_link_buf, to_link_addr, opcode,
++                           CONTROL_SEND_ACK_MAX, true);
++        *to_link = multi->to_link_buf;
+         dmsg(D_TLS_DEBUG, "Reliable -> TCP/UDP");
+ 
+-        /* This changed the state of the outgoing buffer. In order to avoid
+-         * running this function again/further and invalidating the key_state
+-         * buffer and accessing the buffer that is now in to_link after it being
+-         * freed for a potential error, we shortcircuit exiting of the outer
+-         * process here. */
++        /* This changed the state of the outgoing buffer. Stop this
++         * processing pass so that the event loop can send the packet. */
+         return false;
+     }
+ 
+@@ -3119,13 +3101,13 @@ tls_process(struct tls_multi *multi, struct tls_session *session, struct buffer
+             session->opt->aead_usage_limit,
+             ks->crypto_options.key_ctx_bi.decrypt.plaintext_blocks + ks->n_packets,
+             session->opt->aead_usage_limit);
+-        key_state_soft_reset(session, to_link);
++        key_state_soft_reset(session);
+     }
+ 
+     /* Kill lame duck key transition_window seconds after primary key negotiation */
+     if (lame_duck_must_die(session, wakeup))
+     {
+-        key_state_free(ks_lame, true, to_link);
++        key_state_free(ks_lame, true);
+         msg(D_TLS_DEBUG_LOW, "TLS: tls_process: killed expiring key");
+     }
+ 
+@@ -3174,8 +3156,9 @@ tls_process(struct tls_multi *multi, struct tls_session *session, struct buffer
+         {
+             struct buffer buf = ks->ack_write_buf;
+             ASSERT(buf_init(&buf, multi->opt.frame.buf.headroom));
+-            write_control_auth(session, ks, &buf, to_link_addr, P_ACK_V1, RELIABLE_ACK_SIZE, false);
+-            *to_link = buf;
++            write_control_auth(session, ks, &buf, &multi->to_link_buf, to_link_addr, P_ACK_V1,
++                               RELIABLE_ACK_SIZE, false);
++            *to_link = multi->to_link_buf;
+             dmsg(D_TLS_DEBUG, "Dedicated ACK -> TCP/UDP");
+         }
+     }
+@@ -3218,98 +3201,6 @@ tls_process(struct tls_multi *multi, struct tls_session *session, struct buffer
+     return false;
+ }
+ 
+-static void
+-check_keystate_buf_not_used(struct buffer *to_link, const struct key_state *ks)
+-{
+-    if (ks->state == S_UNDEF || !to_link || !to_link->data)
+-    {
+-        return;
+-    }
+-
+-    uint8_t *dataptr = to_link->data;
+-
+-    /* we don't expect send_reliable to be NULL when state is
+-     * not S_UNDEF, but people have reported crashes nonetheless,
+-     * therefore we better catch this event, report and exit.
+-     */
+-    if (!ks->send_reliable)
+-    {
+-        msg(M_FATAL,
+-            "ERROR: ks.send_reliable (key-id %d), is NULL "
+-            "while key state is %s. Exiting.",
+-            ks->key_id, state_name(ks->state));
+-    }
+-
+-    for (int j = 0; j < ks->send_reliable->size; j++)
+-    {
+-        if (ks->send_reliable->array[j].buf.data == dataptr)
+-        {
+-            msg(M_INFO,
+-                "Warning buffer of freed TLS session is still in"
+-                " use (key-id %d, ks.send_reliable->array[%d])",
+-                ks->key_id, j);
+-
+-            goto used;
+-        }
+-    }
+-
+-    if (ks->ack_write_buf.data == dataptr)
+-    {
+-        msg(M_INFO, "Warning buffer of freed TLS session is still in use "
+-                    "(ks.ack_write_buf, key-id %d)",
+-            ks->key_id);
+-
+-        goto used;
+-    }
+-    return;
+-
+-used:
+-    to_link->len = 0;
+-    to_link->data = 0;
+-}
+-
+-/**
+- * This is a safe guard function to double check that a buffer from a session is
+- * not used in a session to avoid a use after free.
+- *
+- * @param to_link
+- * @param session
+- */
+-static void
+-check_session_buf_not_used(struct buffer *to_link, struct tls_session *session)
+-{
+-    if (!to_link || !to_link->data)
+-    {
+-        return;
+-    }
+-    const uint8_t *dataptr = to_link->data;
+-
+-    /* Checks buffers in tls_wrap */
+-    if (session->tls_wrap.work.data == dataptr)
+-    {
+-        msg(M_INFO, "Warning buffer of freed TLS session is "
+-                    "still in use (tls_wrap.work.data)");
+-        goto used;
+-    }
+-    if (session->tls_wrap_reneg.work.data == dataptr)
+-    {
+-        msg(M_INFO, "Warning buffer of freed TLS session is "
+-                    "still in use (tls_wrap_reneg.work.data)");
+-        goto used;
+-    }
+-
+-    for (int i = 0; i < KS_SIZE; i++)
+-    {
+-        const struct key_state *ks = &session->key[i];
+-        check_keystate_buf_not_used(to_link, ks);
+-    }
+-    return;
+-
+-used:
+-    to_link->len = 0;
+-    to_link->data = 0;
+-    /* for debugging, you can add an ASSERT(0); here to trigger an abort */
+-}
+ /*
+  * Called by the top-level event loop.
+  *
+@@ -3398,11 +3289,11 @@ tls_multi_process(struct tls_multi *multi, struct buffer *to_link,
+                 if (i == TM_ACTIVE && ks_lame->state >= S_GENERATED_KEYS
+                     && !multi->opt.single_session)
+                 {
+-                    move_session(multi, TM_LAME_DUCK, TM_ACTIVE, true, to_link);
++                    move_session(multi, TM_LAME_DUCK, TM_ACTIVE, true);
+                 }
+                 else
+                 {
+-                    reset_session(multi, session, to_link);
++                    reset_session(multi, session);
+                 }
+             }
+         }
+@@ -3465,7 +3356,7 @@ tls_multi_process(struct tls_multi *multi, struct buffer *to_link,
+      */
+     if (lame_duck_must_die(&multi->session[TM_LAME_DUCK], wakeup))
+     {
+-        tls_session_free(&multi->session[TM_LAME_DUCK], true, to_link);
++        tls_session_free(&multi->session[TM_LAME_DUCK], true);
+         msg(D_TLS_DEBUG_LOW, "TLS: tls_multi_process: killed expiring key");
+     }
+ 
+@@ -3480,7 +3371,7 @@ tls_multi_process(struct tls_multi *multi, struct buffer *to_link,
+      */
+     if (TLS_AUTHENTICATED(multi, &multi->session[TM_INITIAL].key[KS_PRIMARY]))
+     {
+-        move_session(multi, TM_ACTIVE, TM_INITIAL, true, to_link);
++        move_session(multi, TM_ACTIVE, TM_INITIAL, true);
+         tas = tls_authentication_status(multi);
+         msg(D_TLS_DEBUG_LOW,
+             "TLS: tls_multi_process: initial untrusted "
+@@ -3907,7 +3798,7 @@ tls_pre_decrypt(struct tls_multi *multi, const struct link_socket_actual *from,
+                 goto done;
+             }
+ 
+-            key_state_soft_reset(session, NULL);
++            key_state_soft_reset(session);
+ 
+             dmsg(D_TLS_DEBUG, "TLS: received P_CONTROL_SOFT_RESET_V1 s=%d sid=%s", i,
+                  session_id_print(&sid, &gc));
+diff --git a/src/openvpn/ssl_common.h b/src/openvpn/ssl_common.h
+index 9c90242fa38..bfa53c8cd0f 100644
+--- a/src/openvpn/ssl_common.h
++++ b/src/openvpn/ssl_common.h
+@@ -627,6 +627,13 @@ struct tls_multi
+      */
+     struct link_socket_actual to_link_addr;
+ 
++    /**
++     * This typically holds outgoing packets from session or key state to
++     * avoid lifecycle issues when these are freed or moved before the
++     * packet is written to the link.
++     */
++    struct buffer to_link_buf;
++
+     int n_sessions; /**< Number of sessions negotiated thus
+                      *   far. */
+     enum multi_status multi_state;
+diff --git a/src/openvpn/ssl_pkt.c b/src/openvpn/ssl_pkt.c
+index 197e5759ed6..3fbe40e9e56 100644
+--- a/src/openvpn/ssl_pkt.c
++++ b/src/openvpn/ssl_pkt.c
+@@ -161,10 +161,14 @@ tls_wrap_control(struct tls_wrap_ctx *ctx, uint8_t header, struct buffer *buf,
+ }
+ 
+ void
+-write_control_auth(struct tls_session *session, struct key_state *ks, struct buffer *buf,
+-                   struct link_socket_actual **to_link_addr, int opcode, int max_ack,
+-                   bool prepend_ack)
++write_control_auth(struct tls_session *session, struct key_state *ks, const struct buffer *payload,
++                   struct buffer *out, struct link_socket_actual **to_link_addr, int opcode,
++                   int max_ack, bool prepend_ack)
+ {
++    /* Work on a copy so that tls_wrap_control can point it at another
++     * buffer without modifying the caller's buffer */
++    struct buffer buf = *payload;
++
+     ASSERT(ks->key_id >= 0 && ks->key_id <= P_KEY_ID_MASK);
+     ASSERT(opcode >= 0 && opcode <= P_LAST_OPCODE);
+     uint8_t header = (uint8_t)(ks->key_id | (opcode << P_OPCODE_SHIFT));
+@@ -179,14 +183,20 @@ write_control_auth(struct tls_session *session, struct key_state *ks, struct buf
+     }
+ 
+     ASSERT(link_socket_actual_defined(&ks->remote_addr));
+-    ASSERT(reliable_ack_write(ks->rec_ack, ks->lru_acks, buf, &ks->session_id_remote, max_ack,
++    ASSERT(reliable_ack_write(ks->rec_ack, ks->lru_acks, &buf, &ks->session_id_remote, max_ack,
+                               prepend_ack));
+ 
+     msg(D_TLS_DEBUG, "%s(): %s", __func__, packet_opcode_name(opcode));
+ 
+-    tls_wrap_control(tls_session_get_tls_wrap(session, ks->key_id), header, buf,
++    tls_wrap_control(tls_session_get_tls_wrap(session, ks->key_id), header, &buf,
+                      &session->session_id);
+ 
++    /* buf points to memory owned by ks or session (the payload
++     * buffer or the tls_wrap work buffer).  Either can be freed before
++     * the packet is written to the link, so copy the packet to out. */
++    ASSERT(buf_init(out, buf.offset));
++    ASSERT(buf_copy(out, &buf));
++
+     *to_link_addr = &ks->remote_addr;
+ }
+ 
+diff --git a/src/openvpn/ssl_pkt.h b/src/openvpn/ssl_pkt.h
+index 82cb5b1f600..b4fd1893709 100644
+--- a/src/openvpn/ssl_pkt.h
++++ b/src/openvpn/ssl_pkt.h
+@@ -193,10 +193,29 @@ struct session_id calculate_session_id_hmac(struct session_id client_sid,
+ bool check_session_hmac_and_pkt_id(struct tls_pre_decrypt_state *state, const struct openvpn_sockaddr *from,
+                                    hmac_ctx_t *hmac, int handwindow, bool pkt_is_ack);
+ 
+-/*
+- * Write a control channel authentication record.
++/**
++ * Write a control channel packet: add the ACKs, the opcode and session id
++ * header and the tls-auth/tls-crypt wrapping to \c payload.
++ *
++ * @param session           the TLS session the packet belongs to
++ * @param ks                the key state the packet belongs to
++ * @param payload           the packet payload. Its data is left
++ *                          unchanged, but the space around it in its
++ *                          buffer is used to build the packet.
++ * @param out               buffer the finished packet is written to, at
++ *                          the offset it was built at. It must be owned
++ *                          by the caller, not share memory with \c payload
++ *                          or the tls_wrap work buffers, and have room for
++ *                          the packet at that offset (a buffer of
++ *                          BUF_SIZE() of the session's frame does).
++ * @param to_link_addr      set to the address the packet is sent to
++ * @param opcode            opcode of the packet
++ * @param max_ack           maximum number of ACKs to add
++ * @param prepend_ack       add the ACKs in front of the payload instead
++ *                          of writing them into it
+  */
+-void write_control_auth(struct tls_session *session, struct key_state *ks, struct buffer *buf,
++void write_control_auth(struct tls_session *session, struct key_state *ks,
++                        const struct buffer *payload, struct buffer *out,
+                         struct link_socket_actual **to_link_addr, int opcode, int max_ack,
+                         bool prepend_ack);
+ 
+diff --git a/tests/unit_tests/openvpn/test_pkt.c b/tests/unit_tests/openvpn/test_pkt.c
+index 006bd495049..eae21681d53 100644
+--- a/tests/unit_tests/openvpn/test_pkt.c
++++ b/tests/unit_tests/openvpn/test_pkt.c
+@@ -758,6 +758,108 @@ test_wkc_not_appended_without_key(void **ut_state)
+     free_tas(&tas);
+ }
+ 
++/* write_control_auth() writes the finished packet to the out buffer of the
++ * caller, so the packet stays valid when the buffers of the session and key
++ * state are reused or freed before it is sent. */
++static void
++check_write_control_auth_out_buf(struct tls_wrap_ctx *wrap, struct tls_wrap_ctx *peer_wrap)
++{
++    struct tls_options opt = { 0 };
++    opt.server = true;
++
++    struct tls_session session = { 0 };
++    session.opt = &opt;
++    session.tls_wrap = *wrap;
++    session.session_id = (struct session_id){ { 1, 2, 3, 4, 5, 6, 7, 8 } };
++
++    struct reliable_ack rec_ack = { .len = 1, .packet_id = { 7 } };
++    struct reliable_ack lru_acks = { 0 };
++    struct key_state ks = { 0 };
++    ks.rec_ack = &rec_ack;
++    ks.lru_acks = &lru_acks;
++    ks.session_id_remote = (struct session_id){ { 8, 7, 6, 5, 4, 3, 2, 1 } };
++    ks.remote_addr.dest.addr.sa.sa_family = AF_INET;
++    ks.remote_addr.dest.addr.in4.sin_addr.s_addr = htonl(0x01020304);
++
++    const uint8_t data[] = "control channel payload";
++    struct buffer payload = alloc_buf(1600);
++    struct buffer out = alloc_buf(1600);
++
++    /* a control packet with the ACK in front of its payload, as sent from
++     * the reliability layer, and a dedicated ACK packet */
++    for (int i = 0; i < 2; i++)
++    {
++        const bool dedicated_ack = (i == 1);
++        const size_t len = dedicated_ack ? 0 : sizeof(data);
++
++        assert_true(buf_init(&payload, 200));
++        assert_true(buf_write(&payload, data, len));
++
++        struct link_socket_actual *to_link_addr = NULL;
++        write_control_auth(&session, &ks, &payload, &out, &to_link_addr,
++                           dedicated_ack ? P_ACK_V1 : P_CONTROL_V1, RELIABLE_ACK_SIZE,
++                           !dedicated_ack);
++
++        assert_ptr_equal(to_link_addr, &ks.remote_addr);
++        assert_int_equal(BLEN(&payload), len);
++        assert_memory_equal(BPTR(&payload), data, len);
++        assert_true(BLEN(&out) > len);
++
++        /* the packet is still intact after the session buffers are overwritten */
++        memset(payload.data, 0x55, (size_t)payload.capacity);
++        if (session.tls_wrap.work.data)
++        {
++            memset(session.tls_wrap.work.data, 0x55, (size_t)session.tls_wrap.work.capacity);
++        }
++
++        struct link_socket_actual from = { 0 };
++        assert_true(read_control_auth(&out, peer_wrap, &from, &opt));
++
++        struct reliable_ack ack;
++        struct session_id sid;
++        assert_true(reliable_ack_parse(&out, &ack, &sid));
++        assert_int_equal(ack.len, 1);
++        assert_int_equal(ack.packet_id[0], 7);
++        assert_memory_equal(&sid, &ks.session_id_remote, SID_SIZE);
++        assert_int_equal(BLEN(&out), len);
++        assert_memory_equal(BPTR(&out), data, len);
++    }
++
++    free_buf(&out);
++    free_buf(&payload);
++}
++
++static void
++test_write_control_auth_out_buf(void **ut_state)
++{
++    now = 0x22446688;
++
++    struct tls_wrap_ctx none = { .mode = TLS_WRAP_NONE };
++    check_write_control_auth_out_buf(&none, &none);
++
++    struct tls_auth_standalone tas_client = init_tas_auth(KEY_DIRECTION_INVERSE);
++    struct tls_auth_standalone tas_server = init_tas_auth(KEY_DIRECTION_NORMAL);
++    packet_id_init(&tas_client.tls_wrap.opt.packet_id, 5, 5, "UNITTEST", 0);
++    packet_id_init(&tas_server.tls_wrap.opt.packet_id, 5, 5, "UNITTEST", 0);
++    reset_packet_id_send(&tas_client.tls_wrap.opt.packet_id.send);
++    check_write_control_auth_out_buf(&tas_client.tls_wrap, &tas_server.tls_wrap);
++    packet_id_free(&tas_client.tls_wrap.opt.packet_id);
++    packet_id_free(&tas_server.tls_wrap.opt.packet_id);
++    free_tas(&tas_client);
++    free_tas(&tas_server);
++
++    tas_client = init_tas_crypt(false);
++    tas_server = init_tas_crypt(true);
++    packet_id_init(&tas_client.tls_wrap.opt.packet_id, 5, 5, "UNITTEST", 0);
++    packet_id_init(&tas_server.tls_wrap.opt.packet_id, 5, 5, "UNITTEST", 0);
++    reset_packet_id_send(&tas_client.tls_wrap.opt.packet_id.send);
++    check_write_control_auth_out_buf(&tas_client.tls_wrap, &tas_server.tls_wrap);
++    packet_id_free(&tas_client.tls_wrap.opt.packet_id);
++    packet_id_free(&tas_server.tls_wrap.opt.packet_id);
++    free_tas(&tas_client);
++    free_tas(&tas_server);
++}
++
+ static void
+ test_extract_control_message(void **ut_state)
+ {
+@@ -809,7 +911,8 @@ main(void)
+         cmocka_unit_test(test_generate_reset_packet_plain),
+         cmocka_unit_test(test_generate_reset_packet_tls_auth),
+         cmocka_unit_test(test_wkc_not_appended_without_key),
+-        cmocka_unit_test(test_extract_control_message)
++        cmocka_unit_test(test_extract_control_message),
++        cmocka_unit_test(test_write_control_auth_out_buf)
+     };
+ 
+     return cmocka_run_group_tests_name("pkt tests", tests, NULL, NULL);
+From 5606dcbf26817599f13d96096065eb7bd1f601de Mon Sep 17 00:00:00 2001
+From: Razvan Cojocaru <razvanc@mailbox.org>
+Date: Thu, 24 Dec 2026 13:49:05 +0100
+Subject: [PATCH] socks: convert service port to host byte order
+
+getservbyname() returns s_port in network byte order, but the caller
+splits the port as a host-order value. On little-endian hosts a remote
+port given as a service name (e.g. "https") was sent byte-swapped in the
+SOCKS5 CONNECT request.
+
+To test, connect with "--remote foobar https --socks-proxy <host> <port>"
+and check the port the SOCKS proxy is asked to connect to: 443 with the
+fix, 47873 (0xbb01) without it.
+
+Also reported in Github: OpenVPN/openvpn#1211
+
+Change-Id: Ic3e13e414b3c64cdafb57dcfe9d396159f8f5f44
+Signed-off-by: Razvan Cojocaru <razvanc@mailbox.org>
+Acked-by: Gert Doering <gert@greenie.muc.de>
+Gerrit URL: https://gerrit.openvpn.net/c/openvpn/+/2192
+Message-Id: <20261224124910.26523-1-gert@greenie.muc.de>
+URL: https://lore.kernel.org/openvpn-devel/20261224124910.26523-1-gert@greenie.muc.de
+Signed-off-by: Gert Doering <gert@greenie.muc.de>
+(cherry picked from commit d6641e809aea115dd4ac3af00b453276602f3107)
+---
+ src/openvpn/socks.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/openvpn/socks.c b/src/openvpn/socks.c
+index 6ee87edbed7..9ba48618c34 100644
+--- a/src/openvpn/socks.c
++++ b/src/openvpn/socks.c
+@@ -328,7 +328,7 @@ port_from_servname(const char *servname)
+     service = getservbyname(servname, NULL);
+     if (service)
+     {
+-        return service->s_port;
++        return ntohs((uint16_t)service->s_port);
+     }
+ 
+     return 0;

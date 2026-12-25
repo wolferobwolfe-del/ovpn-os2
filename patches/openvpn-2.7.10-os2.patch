@@ -397,7 +397,7 @@ index 3a2a66a..727552a 100644
              }
  
 diff --git a/src/openvpn/options.c b/src/openvpn/options.c
-index 5992b11..35a1323 100644
+index 78dfeac..4b0febc 100644
 --- a/src/openvpn/options.c
 +++ b/src/openvpn/options.c
 @@ -285,7 +285,7 @@ static const char usage_message[] =
@@ -1075,10 +1075,10 @@ index ea0e6e7..c669f4d 100644
      select(nfds, readfds, writefds, exceptfds, timeout)
  #define openvpn_send(sockfd, buf, len, flags) send(sockfd, buf, len, flags)
 diff --git a/src/openvpn/ssl.c b/src/openvpn/ssl.c
-index a102ade..c7354da 100644
+index 54def11..2731f74 100644
 --- a/src/openvpn/ssl.c
 +++ b/src/openvpn/ssl.c
-@@ -1961,6 +1961,8 @@ push_peer_info(struct buffer *buf, struct tls_session *session)
+@@ -1957,6 +1957,8 @@ push_peer_info(struct buffer *buf, struct tls_session *session)
          buf_printf(&out, "IV_PLAT=android\n");
  #elif defined(_WIN32)
          buf_printf(&out, "IV_PLAT=win\n");

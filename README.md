@@ -10,15 +10,15 @@ Warp 4.5x, eComStation or real hardware. See "What has been tested".
 
 | Path | Contents |
 |---|---|
-| `openvpn/` | OpenVPN v2.7.10, with the changes in `patches/openvpn-2.7.10-os2.patch` applied |
-| `mbedtls/` | Mbed TLS v3.6.8, with `patches/mbedtls-3.6.8-os2.patch` applied |
+| `openvpn/` | OpenVPN v2.7.10, with `patches/openvpn-2.7.10-fixes.patch` and then `patches/openvpn-2.7.10-os2.patch` applied |
+| `mbedtls/` | Mbed TLS v3.6.8, with `patches/mbedtls-3.6.8-fixes.patch` and then `patches/mbedtls-3.6.8-os2.patch` applied |
 | `os2/` | The OS/2 layer: sockets, name lookup, signals, processes, plug-ins, TAP client, entropy |
 | `driver/` | The virtual network driver, with a test of its logic that runs on Windows |
 | `lzo/`, `lz4/` | The needed parts of LZO 2.10 and LZ4 1.10.0, unchanged |
 | `testkit/manual.txt` | User's manual: installing, configuring, solving problems |
 | `testkit/dns-updown.cmd` | Uses the VPN's DNS servers while connected (`dns-updown force`) |
 | `testkit/`, `mkkit.ps1` | Test checklist, script and configurations; packs `dist/ovpnos2.zip` |
-| `makefile`, `build.cmd` | Build with `build.cmd`; clean with `build.cmd clean` |
+| `makefile`, `build.cmd` | Build with `build.cmd`; clean with `build.cmd clean`, needed after changing a header in `openvpn/` or `mbedtls/` |
 | `openvpn.exe`, `ovpntap.os2` | The results: 32-bit LX program and 16-bit driver |
 
 ## Requirements on OS/2
@@ -86,6 +86,23 @@ reading, where 0.031 are needed. With RDRAND switched off in a test copy, 20 pol
 1 second each. The host CPU is modern and VirtualBox adds timing noise, so an older real CPU can give
 much less. Until that is measured, generate long-lived keys on another system in that case.
 
+## Fixes added to the releases
+
+OpenVPN 2.7.10 and Mbed TLS 3.6.8 were the newest releases of their lines on 2026-12-25. The `-fixes.patch`
+files hold later fixes from their `release/2.7` and `mbedtls-3.6` branches, unchanged. Drop them when
+moving to a release that includes them.
+
+| Commit | Fix |
+|---|---|
+| OpenVPN `c6d12676` | Outgoing control packets no longer point into memory that may be freed |
+| OpenVPN `3976920a` | A `crl-verify` file after a `crl-verify` directory is used, not ignored |
+| OpenVPN `4b03ad4e` | An invalid `remote-cert-ku` is an error, not ignored |
+| OpenVPN `82718af7` | `hand-window 0` is refused |
+| OpenVPN `252710d5` | A cut-off key message is refused |
+| OpenVPN `7f6b6c0a` | The password is not left in the environment after a plug-in error |
+| OpenVPN `5606dcbf` | Port names such as `https` work through a SOCKS proxy |
+| Mbed TLS `73ed04a7`, `f83aab70` | Private key data is erased from memory after use |
+
 ## What has been tested
 
 On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand:
@@ -117,6 +134,11 @@ On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand:
 - `--daemon` with `--cd` and relative paths, stopped through the management interface; Ctrl-Break
 - `--plugin` with two DLLs (v1 and v3 interface, right and wrong password), `--multihome` with clients
   on two addresses, and `--port-share` with six web downloads at once beside a VPN client over TCP
+- The added fixes, with the previous program as the control: bad `hand-window` and `remote-cert-ku` values
+  are refused, a revoked certificate is refused when `crl-verify` is given as a directory and then a file
+  (it was accepted before), and the right port reaches a SOCKS proxy. Tunnels with the previous version,
+  and 8 MB each way over `dev tap` with a key change every 8 seconds, work. The cut-off message, the
+  password after a plug-in error and the erasing of key data were not tested separately.
 
 On Windows, the compiled OS/2 object files were linked, unchanged, with
 `tests/shim_nt.c`, which maps the OS/2 socket and `Dos*` calls to Windows and imitates the TAP
