@@ -56,16 +56,17 @@ Features in this manual are marked by how they were tested:
    dev tap tunnel over UDP ............................................. [A]
    dev tun tunnel over UDP, point-to-point addresses ................... [A]
    dev tun with topology subnet ........................................ [A]
-   Tunnel over TCP ..................................................... [W]
-   Ctrl-C, and reconnecting without a reboot ........................... [A]
+   Tunnel over TCP (connecting was also tried on ArcaOS) ............... [W]
+   Ctrl-C, Ctrl-Break, and reconnecting without a reboot ............... [A]
    Finding the default gateway ......................................... [A]
    Routes, with all traffic through the VPN (redirect-gateway def1) ... [A]
    DNS switching with DNS-UPDOWN.CMD ................................... [A]
    Scripts: up, down, tls-verify, dns-updown ........................... [A]
-   Host names in "remote" .............................................. [U]
-   --daemon, --plugin, --port-share, --multihome ....................... [W]
+   Host names in "remote" .............................................. [A]
+   --daemon, --plugin, --port-share, --multihome ....................... [A]
    Receiving LZO and LZ4 compressed packets ............................ [W]
-   Management interface, proxies ....................................... [U]
+   Management interface: state, status, signal SIGTERM ................. [A]
+   Proxies ............................................................. [U]
 
 In the ArcaOS tunnel tests, pings of 56, 1400 and 6000 bytes lost nothing in
 either direction, and a file of 3,000,000 bytes was copied both ways and came
@@ -433,10 +434,11 @@ ACCESS TO THE LAN BEHIND THE SERVER [U].  Three things are needed:
    3. Computers on that LAN need a route back to 10.8.0.0 through the OS/2
       server.  Usually this is set once in the LAN's router.
 
-SEVERAL ADDRESSES.  "multihome" [W] listens on each address the computer has
-when OpenVPN starts, with one socket each.  It is for servers only.
+SEVERAL ADDRESSES.  "multihome" [A] listens on each address the computer has
+when OpenVPN starts, with one socket each.  It leaves out the tunnel's own
+adapter.  It is for servers only.
 
-SHARING A TCP PORT WITH A WEB SERVER [W].  With "proto tcp4-server":
+SHARING A TCP PORT WITH A WEB SERVER [A].  With "proto tcp4-server":
 
          port 443
          port-share 127.0.0.1 8443
@@ -549,7 +551,7 @@ Any of these works from a command line:
 
          detach openvpn --config client.ovpn --log vpn.log
 
-   With OpenVPN's own option [W]:
+   With OpenVPN's own option [A]:
 
          openvpn --config client.ovpn --daemon --log vpn.log
 
@@ -561,8 +563,8 @@ To start at boot, put the "detach" line at the end of STARTUP.CMD or into
 
 STOPPING.
 
-   - In a window: Ctrl-C [A] or Ctrl-Break [U].  Both close the tunnel cleanly.
-   - In the background: use the management interface [U].  Start OpenVPN with
+   - In a window: Ctrl-C or Ctrl-Break [A].  Both close the tunnel cleanly.
+   - In the background: use the management interface [A].  Start OpenVPN with
 
          management 127.0.0.1 7505
 
@@ -649,10 +651,15 @@ COMPRESSION [W].  Compressed packets (LZO and LZ4) are understood, but this
 port, like every OpenVPN 2.7, never sends any.  Compression weakens the
 protection.  Use it only if an old server requires it.
 
-PLUG-INS [W].  "plugin" loads a 32-bit OS/2 DLL.  Its functions must use the
+PLUG-INS [A].  "plugin" loads a 32-bit OS/2 DLL.  Its functions must use the
 __cdecl calling convention.  With Open Watcom, compile with
 
-         -ecc -dENABLE_CRYPTO_MBEDTLS
+         wcl386 -bt=os2 -bd -za99 -ecc -dENABLE_CRYPTO_MBEDTLS -l=os2v2_dll
+            -i=os2\include -i=mbedtls\include plugin.c
+
+on one line, in the source directory (see README.TXT for where to get it).  The
+two include directories hold openvpn-plugin.h and the Mbed TLS headers that it
+needs.
 
 The auth-pam and down-root plug-ins of OpenVPN are for Unix only.
 

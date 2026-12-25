@@ -241,7 +241,7 @@ int ovpn_os2_set_nonblock(int sd);
 /* IPv4 default gateway, host byte order.  iface must hold 16 bytes. */
 bool ovpn_os2_default_gateway(uint32_t *gw, uint32_t *mask, char *iface);
 /* Addresses of all interfaces, host byte order.  Returns how many, or -1. */
-int ovpn_os2_local_addrs(uint32_t *out, int max);
+int ovpn_os2_local_addrs(uint32_t *out, int max, int skip_if);
 /* A connected pair of local stream sockets */
 bool ovpn_os2_socketpair(int sd[2]);
 
@@ -254,6 +254,7 @@ int uname(struct utsname *u);
 /* ---- TAP driver (OVPNET$), see tap_os2.c ---- */
 /* Returns a selectable socket, or -1.  iface (16 bytes) gets the interface name, or "". */
 int  ovpn_os2_tap_open(bool tun, char *iface, unsigned long *os2rc);
+int  ovpn_os2_tap_index(void);
 /* Netmask that puts both ends of a point-to-point link on one subnet, or 0 */
 uint32_t tun_eth_p2p_mask(uint32_t a, uint32_t b);
 void ovpn_os2_tap_close(void);

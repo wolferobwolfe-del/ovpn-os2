@@ -265,6 +265,34 @@ find_iface_ini(char *iface)
     }
 }
 
+/* The number N of the adapter's interface lanN, or -1.  Opens the driver for a moment. */
+int
+ovpn_os2_tap_index(void)
+{
+    char iface[16] = "";
+    uint8_t mac[8];
+    HFILE h;
+    ULONG action = 0, plen = 0, dlen = 6;
+
+    if (DosOpen((PCSZ)TAP_DEVICE, &h, &action, 0, 0, OPEN_ACTION_OPEN_IF_EXISTS,
+                OPEN_FLAGS_FAIL_ON_ERROR | OPEN_ACCESS_READWRITE | OPEN_SHARE_DENYREADWRITE, NULL))
+    {
+        return -1;
+    }
+    memset(mac, 0, sizeof(mac));
+    if (DosDevIOCtl(h, TAP_CATEGORY, TAP_GET_ADDRESS, NULL, 0, &plen, mac, 6, &dlen) == 0
+        && (mac[0] | mac[1] | mac[2]) && !(mac[0] & 1))
+    {
+        find_iface(mac, iface);
+        if (!iface[0])
+        {
+            find_iface_ini(iface);
+        }
+    }
+    DosClose(h);
+    return iface[0] ? atoi(iface + 3) : -1;
+}
+
 int
 ovpn_os2_tap_open(bool tun, char *iface, unsigned long *os2rc)
 {

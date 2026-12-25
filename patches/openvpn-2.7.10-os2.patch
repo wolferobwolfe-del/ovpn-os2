@@ -385,7 +385,7 @@ index 3a2a66a..727552a 100644
              }
  
 diff --git a/src/openvpn/options.c b/src/openvpn/options.c
-index 5992b11..c3f700f 100644
+index 5992b11..35a1323 100644
 --- a/src/openvpn/options.c
 +++ b/src/openvpn/options.c
 @@ -285,7 +285,7 @@ static const char usage_message[] =
@@ -417,7 +417,7 @@ index 5992b11..c3f700f 100644
      }
  #endif /* _WIN32 */
      o->allow_recursive_routing = false;
-@@ -3789,6 +3801,42 @@ helper_hashmap_sizes(struct options *o)
+@@ -3789,6 +3801,52 @@ helper_hashmap_sizes(struct options *o)
      }
  }
  
@@ -430,7 +430,7 @@ index 5992b11..c3f700f 100644
 +options_os2_multihome(struct options *o)
 +{
 +    uint32_t addr[64];
-+    int n;
++    int n, tap_if;
 +
 +    if (!o->os2_multihome || o->ce.local_list)
 +    {
@@ -440,7 +440,17 @@ index 5992b11..c3f700f 100644
 +    {
 +        msg(M_USAGE, "On OS/2, --multihome needs --mode server.  Use --local instead");
 +    }
-+    n = ovpn_os2_local_addrs(addr, SIZE(addr));
++    /* Leave out the tunnel's own adapter.  It keeps the address of the last
++     * tunnel, which is gone when the new one is set, before the sockets are bound. */
++    if (o->dev_node && !strnicmp(o->dev_node, "lan", 3) && isdigit((unsigned char)o->dev_node[3]))
++    {
++        tap_if = atoi(o->dev_node + 3);
++    }
++    else
++    {
++        tap_if = ovpn_os2_tap_index();
++    }
++    n = ovpn_os2_local_addrs(addr, SIZE(addr), tap_if);
 +    if (n <= 0)
 +    {
 +        msg(M_USAGE, "Cannot list the local addresses for --multihome.  Use one --local line for each");
@@ -460,7 +470,7 @@ index 5992b11..c3f700f 100644
  static void
  options_postprocess_mutate(struct options *o, struct env_set *es)
  {
-@@ -3846,6 +3894,10 @@ options_postprocess_mutate(struct options *o, struct env_set *es)
+@@ -3846,6 +3904,10 @@ options_postprocess_mutate(struct options *o, struct env_set *es)
          *ace = o->ce;
      }
  
@@ -471,7 +481,7 @@ index 5992b11..c3f700f 100644
      ASSERT(o->connection_list);
      for (i = 0; i < o->connection_list->len; ++i)
      {
-@@ -4070,7 +4122,7 @@ check_file_access(const int type, const char *file, const int mode, const char *
+@@ -4070,7 +4132,7 @@ check_file_access(const int type, const char *file, const int mode, const char *
          {
              msg(M_WARN | M_ERRNO, "WARNING: cannot stat file '%s'", file);
          }
@@ -480,7 +490,7 @@ index 5992b11..c3f700f 100644
          else
          {
              if (st.st_mode & (S_IRWXG | S_IRWXO))
-@@ -6337,6 +6389,13 @@ add_option(struct options *options, char *p[], bool is_inline, const char *file,
+@@ -6337,6 +6399,13 @@ add_option(struct options *options, char *p[], bool is_inline, const char *file,
          VERIFY_PERMISSION(OPT_P_GENERAL);
          options->mlock = true;
      }

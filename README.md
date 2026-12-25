@@ -53,10 +53,11 @@ should work with either; install only one. The NDIS framework follows
   the background copy cannot ask.
 - **`--port-share`**: the proxy is a second `openvpn.exe` process.
 - **`--multihome`**: servers only. Listens on each local address with its own socket, using the
-  addresses present at startup. `same-interface` has no effect.
+  addresses present at startup, except that of the tunnel's own adapter. `same-interface` has no effect.
 - **`--plugin`**: a 32-bit OS/2 DLL that exports the usual functions with the `__cdecl`
-  convention. With Open Watcom, compile with `-ecc -dENABLE_CRYPTO_MBEDTLS`. The bundled
-  auth-pam and down-root plug-ins are Unix-only.
+  convention. With Open Watcom, compile with
+  `wcl386 -bt=os2 -bd -za99 -ecc -dENABLE_CRYPTO_MBEDTLS -l=os2v2_dll -i=os2\include -i=mbedtls\include`.
+  The bundled auth-pam and down-root plug-ins are Unix-only.
 - **`comp-lzo`, `compress lz4`**: like every OpenVPN 2.7, it can receive compressed packets but
   never sends any.
 - Ctrl-C and Ctrl-Break shut down cleanly.
@@ -95,6 +96,11 @@ On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand:
   `dns-updown.cmd`: pings, name lookups and a web page work, and disconnecting removes the routes and
   restores `RESOLV2`
 
+- `remote` with a name from DNS and with `localhost`; an unknown name gives an error
+- `--daemon` with `--cd` and relative paths, stopped through the management interface; Ctrl-Break
+- `--plugin` with two DLLs (v1 and v3 interface, right and wrong password), `--multihome` with clients
+  on two addresses, and `--port-share` with six web downloads at once beside a VPN client over TCP
+
 On Windows, the compiled OS/2 object files were linked, unchanged, with
 `tests/shim_nt.c`, which maps the OS/2 socket and `Dos*` calls to Windows and imitates the TAP
 device with a small IP stack behind it. That build passes:
@@ -113,9 +119,8 @@ services imitated (`wmake test` in `driver/`).
 
 Separately, the 29 mbedTLS self-tests that were run pass with the same compiler options.
 
-**Not tested on OS/2:** installing the driver through MPTS, host names in `remote`,
-`--daemon`, `--plugin`, `--port-share`, `--multihome`, real hardware,
-and the quality of the timing-based entropy.
+**Not tested on OS/2:** installing the driver through MPTS, traffic in a TCP tunnel, proxies,
+compressed packets, real hardware, and the quality of the timing-based entropy.
 
 The TAP device name and IOCTLs follow the published OS/2 patch for OpenVPN 2.2.2
 (http://smedley.id.au/tmp/openvpn-2.2.2.diff).

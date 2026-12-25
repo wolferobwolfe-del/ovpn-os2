@@ -636,9 +636,10 @@ ovpn_os2_default_gateway(uint32_t *gw, uint32_t *mask, char *iface)
     return found;
 }
 
-/* The addresses of all interfaces, network byte order turned into host order. */
+/* The addresses of all interfaces, network byte order turned into host order,
+ * except those of the interface with number skip_if (-1: none). */
 int
-ovpn_os2_local_addrs(uint32_t *out, int max)
+ovpn_os2_local_addrs(uint32_t *out, int max, int skip_if)
 {
     char *at = calloc(1, 65536);
     int s = socket(AF_INET, SOCK_DGRAM, 0);
@@ -655,7 +656,7 @@ ovpn_os2_local_addrs(uint32_t *out, int max)
             for (j = 0; j < found && out[j] != ip; ++j)
             {
             }
-            if (ip && j == found)
+            if (ip && j == found && a[i].interface != skip_if)
             {
                 out[found++] = ip;
             }

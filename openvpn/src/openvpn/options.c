@@ -3810,7 +3810,7 @@ static void
 options_os2_multihome(struct options *o)
 {
     uint32_t addr[64];
-    int n;
+    int n, tap_if;
 
     if (!o->os2_multihome || o->ce.local_list)
     {
@@ -3820,7 +3820,17 @@ options_os2_multihome(struct options *o)
     {
         msg(M_USAGE, "On OS/2, --multihome needs --mode server.  Use --local instead");
     }
-    n = ovpn_os2_local_addrs(addr, SIZE(addr));
+    /* Leave out the tunnel's own adapter.  It keeps the address of the last
+     * tunnel, which is gone when the new one is set, before the sockets are bound. */
+    if (o->dev_node && !strnicmp(o->dev_node, "lan", 3) && isdigit((unsigned char)o->dev_node[3]))
+    {
+        tap_if = atoi(o->dev_node + 3);
+    }
+    else
+    {
+        tap_if = ovpn_os2_tap_index();
+    }
+    n = ovpn_os2_local_addrs(addr, SIZE(addr), tap_if);
     if (n <= 0)
     {
         msg(M_USAGE, "Cannot list the local addresses for --multihome.  Use one --local line for each");
