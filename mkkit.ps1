@@ -19,11 +19,6 @@ Add 'licenses/openvpn.txt' 'openvpn\COPYING'
 Add 'licenses/mbedtls.txt' 'mbedtls\LICENSE'
 Add 'licenses/lzo.txt' 'lzo\COPYING'
 Add 'licenses/lz4.txt' 'lz4\LICENSE'
-foreach ($f in 'README.md', 'makefile', 'build.cmd', 'mkkit.ps1') { Add "src/$f" $f }
-foreach ($d in 'driver', 'os2', 'patches', 'tests') {
-    Get-ChildItem "$root\$d" -File -Recurse | ForEach-Object {
-        $files['src/' + $_.FullName.Substring($root.Length + 1).Replace('\', '/')] = $_.FullName }
-}
 
 $text = '.txt', '.cmd', '.cfg', '.ovpn', '.nif', '.crt', '.key', '.md', '.c', '.h', '.asm', '.ps1', ''
 $latin1 = [Text.Encoding]::GetEncoding(28591)       # keeps every byte

@@ -150,7 +150,6 @@ the Ethernet headers itself, and answers ARP requests with the made-up address
    DRIVER\OVPNTAP.NIF     its description, for MPTS
    KEYS\                  PUBLIC sample keys.  For tests only, see section 21.
    LICENSES\              licence texts
-   SRC\                   source of the driver and of the OS/2 changes
 
 
 ===============================================================================
@@ -786,7 +785,9 @@ FROM OPENVPN.EXE
 22.  BUILDING FROM SOURCE
 ===============================================================================
 
-The complete source is at  http://brinkbbs.org:8080/robert/ovpn-os2
+The source is not in this package.  The complete source is at
+
+         http://brinkbbs.org:8080/robert/ovpn-os2
 
 It is built on Windows with Open Watcom C 2.0 in C:\WATCOM, or where the
 variable WATCOM points:
@@ -795,9 +796,8 @@ variable WATCOM points:
          mkkit.ps1          packs this package, dist\ovpnos2.zip
          build.cmd clean    removes the results
 
-SRC\ in this package holds the driver, the OS/2 layer and the changes.  With
-the original sources named in README.TXT and the two patches in SRC\PATCHES,
-it is the source of everything here.
+The repository holds the driver, the OS/2 layer, the patches, and the sources
+of OpenVPN, Mbed TLS, LZO and LZ4 that were used.
 
 
 ===============================================================================
