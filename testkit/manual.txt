@@ -69,13 +69,21 @@ Features in this manual are marked by how they were tested:
    Proxies ............................................................. [U]
 
 In the ArcaOS tunnel tests, pings of 56, 1400 and 6000 bytes lost nothing in
-either direction, and a file of 3,000,000 bytes was copied both ways and came
-back identical, at about 400 KB per second.  The other end was this port built
-for Windows with a Linux TCP/IP stack.  ArcaOS has also connected to an OpenVPN
-server on the Internet, with all traffic through the VPN.  Pings, name lookups
-and a web page worked, and disconnecting restored the routes and the DNS
-settings.  Real hardware and other versions of OS/2
-have not been tried.
+either direction.  The other end was this port built for Windows with a Linux
+TCP/IP stack.
+
+A longer test over dev tap moved 80,000,000 bytes in files of 20,000,000: one
+down, one up, then one each way at once.  All came back identical, at 410 to
+460 KB per second one way, while the keys changed every 60 seconds.  Before
+that, 9,000 numbered packets went each way at 150 per second.  None was lost,
+damaged, repeated or out of order.  Sudden bursts can lose packets: see
+section 17.
+
+ArcaOS has also connected to an OpenVPN server on the Internet, with all
+traffic through the VPN.  Pings, name lookups and a web page worked, and
+disconnecting restored the routes and the DNS settings.
+
+Real hardware and other versions of OS/2 have not been tried.
 
 
 ===============================================================================
@@ -479,9 +487,16 @@ of its own.  This port mixes three sources:
    - small variations in processor timing
 
 On a processor without RDRAND and without such a driver, only the timing is
-left.  Its quality has not been measured on OS/2.  In that case create ta.key
-on another system, and preferably do not use the computer for a VPN that needs
-strong protection: each connection needs fresh random numbers too.
+left.  This was measured on ArcaOS 5 in VirtualBox, with our own program after
+NIST SP 800-90B: at least 4.3 bits of randomness per timer reading, where 0.031
+are needed.  With RDRAND switched off in a test copy, it worked 20 times out of
+20 and took about one second each time.
+
+That does not settle it for a real, older processor, which can give much less
+than a virtual machine on a modern one.  Until that is measured, create ta.key
+on another system if the computer has neither RDRAND nor a random driver, and
+preferably do not use it for a VPN that needs strong protection: each
+connection needs fresh random numbers too.
 
 
 ===============================================================================
@@ -686,6 +701,9 @@ OpenVPN_4-00.zip at http://hobbesarchive.com.
          openssl pkcs12 -in my.p12 -nocerts -out client.key
 
    - No smart cards (PKCS#11).
+   - Sudden bursts can lose packets.  In a test, over 100 packets sent at once
+     after a pause arrived with gaps.  File copies, web and mail send lost
+     packets again; sound and video over UDP can have short gaps.
    - DNS servers sent by the VPN server are only used with DNS-UPDOWN.CMD
      (section 13).
 

@@ -78,8 +78,13 @@ should work with either; install only one. The NDIS framework follows
 
 OS/2 has no system random generator. `os2/mbedtls_os2.c` combines RDRAND, a `/dev/urandom$` or
 `/dev/random$` driver if installed, and CPU timing jitter. On a CPU without RDRAND and with no
-random driver, keys rest on timing jitter alone, which has not been measured on OS/2. Generate
-long-lived keys on another system in that case.
+random driver, keys rest on timing jitter alone.
+
+Measured on ArcaOS 5 in VirtualBox (2026-12-25), before hashing, with our own program after NIST SP
+800-90B (six of its estimators, not the official tool): at least 4.3 bits of min-entropy per timer
+reading, where 0.031 are needed. With RDRAND switched off in a test copy, 20 polls of 20 worked, about
+1 second each. The host CPU is modern and VirtualBox adds timing noise, so an older real CPU can give
+much less. Until that is measured, generate long-lived keys on another system in that case.
 
 ## What has been tested
 
@@ -90,12 +95,17 @@ On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand:
 - `dev tap` and `dev tun` (net30): ping up to 6000 bytes in both directions without loss, a 3 MB file
   copied both ways and compared, and reconnecting without a reboot. The other end was this port built
   for Windows, with a Linux TCP/IP stack behind it.
+- A long transfer over `dev tap` with the same kind of peer: 80 MB in 20 MB files (down, up, then both
+  ways at once), all identical, 410 to 460 KB/s one way, with a key change every 60 seconds. Also 9,000
+  numbered UDP packets of 16 to 1472 bytes each way at 150 per second: none missing, damaged,
+  duplicated or out of order. When the sender instead sent over 100 packets at once after a pause, some
+  were lost on the way to OS/2: 139 of 9,000 in the run that was traced, 86 of them in the peer's
+  64-frame queue and 53 between the peer and `openvpn.exe` on OS/2.
 - `up`, `down`, `tls-verify` and `dns-updown` scripts (`CMD.EXE` and 4OS2), also with certificate names
   that contain commands
 - `dev tun` (subnet) to an OpenVPN server on the Internet, with pushed routes for all traffic and
   `dns-updown.cmd`: pings, name lookups and a web page work, and disconnecting removes the routes and
   restores `RESOLV2`
-
 - `remote` with a name from DNS and with `localhost`; an unknown name gives an error
 - `--daemon` with `--cd` and relative paths, stopped through the management interface; Ctrl-Break
 - `--plugin` with two DLLs (v1 and v3 interface, right and wrong password), `--multihome` with clients
@@ -120,7 +130,8 @@ services imitated (`wmake test` in `driver/`).
 Separately, the 29 mbedTLS self-tests that were run pass with the same compiler options.
 
 **Not tested on OS/2:** installing the driver through MPTS, traffic in a TCP tunnel, proxies,
-compressed packets, real hardware, and the quality of the timing-based entropy.
+compressed packets, a stock OpenVPN `dev tap` server, and real hardware, including the timing-based
+entropy on a CPU without RDRAND.
 
 The TAP device name and IOCTLs follow the published OS/2 patch for OpenVPN 2.2.2
 (http://smedley.id.au/tmp/openvpn-2.2.2.diff).
