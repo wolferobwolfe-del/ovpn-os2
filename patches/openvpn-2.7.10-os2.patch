@@ -1,0 +1,515 @@
+diff --git a/src/openvpn/buffer.h b/src/openvpn/buffer.h
+index 8cfc036..15b64bd 100644
+--- a/src/openvpn/buffer.h
++++ b/src/openvpn/buffer.h
+@@ -221,7 +221,8 @@ gc_freeaddrinfo_callback(void *addr)
+ static inline struct buffer
+ clear_buf(void)
+ {
+-    return (struct buffer){ 0 };
++    struct buffer empty = { 0 };
++    return empty;
+ }
+ 
+ /**
+diff --git a/src/openvpn/comp.h b/src/openvpn/comp.h
+index 29a90a2..1a3fea5 100644
+--- a/src/openvpn/comp.h
++++ b/src/openvpn/comp.h
+@@ -171,6 +171,7 @@ struct compress_alg
+  */
+ union compress_workspace_union
+ {
++    char unused; /* C forbids an empty union */
+ #ifdef ENABLE_LZO
+     struct lzo_compress_workspace lzo;
+ #endif
+diff --git a/src/openvpn/console_builtin.c b/src/openvpn/console_builtin.c
+index 2a9f3b6..e26c4ef 100644
+--- a/src/openvpn/console_builtin.c
++++ b/src/openvpn/console_builtin.c
+@@ -200,6 +200,8 @@ get_console_input(const char *prompt, const bool echo, char *input, const int ca
+ 
+ #if defined(_WIN32)
+     return get_console_input_win32(prompt, echo, input, capacity);
++#elif defined(TARGET_OS2)
++    ret = ovpn_os2_getline(prompt, echo, input, capacity);
+ #elif defined(HAVE_TERMIOS_H)
+     bool restore_tty = false;
+     struct termios tty_tmp, tty_save;
+diff --git a/src/openvpn/crypto.h b/src/openvpn/crypto.h
+index 308f89b..596e7c9 100644
+--- a/src/openvpn/crypto.h
++++ b/src/openvpn/crypto.h
+@@ -692,12 +692,14 @@ create_kt(const char *cipher, const char *md, const char *optname)
+     if (cipher_defined(kt.cipher) && !cipher_valid(kt.cipher))
+     {
+         msg(M_WARN, "ERROR: --%s requires %s support.", optname, kt.cipher);
+-        return (struct key_type){ 0 };
++        struct key_type empty = { 0 };
++        return empty;
+     }
+     if (md_defined(kt.digest) && !md_valid(kt.digest))
+     {
+         msg(M_WARN, "ERROR: --%s requires %s support.", optname, kt.digest);
+-        return (struct key_type){ 0 };
++        struct key_type empty = { 0 };
++        return empty;
+     }
+ 
+     return kt;
+diff --git a/src/openvpn/dns.c b/src/openvpn/dns.c
+index c4068b8..f7dc394 100644
+--- a/src/openvpn/dns.c
++++ b/src/openvpn/dns.c
+@@ -849,6 +849,7 @@ do_run_up_down_command(const struct dns_options *o, const struct env_set *es)
+     return res;
+ }
+ 
++#ifndef TARGET_OS2 /* no fork(), and no privileges to preserve */
+ static bool
+ run_updown_runner(struct options *o, struct dns_updown_runner_info *updown_runner)
+ {
+@@ -954,6 +955,7 @@ run_updown_runner(struct options *o, struct dns_updown_runner_info *updown_runne
+ 
+     return true;
+ }
++#endif /* ifndef TARGET_OS2 */
+ 
+ static void
+ run_up_down_command(bool up, struct options *o, const struct tuntap *tt,
+@@ -970,6 +972,10 @@ run_up_down_command(bool up, struct options *o, const struct tuntap *tt,
+     struct env_set *es = env_set_create(&gc);
+     updown_env_set(up, dns, tt, es);
+ 
++#ifdef TARGET_OS2
++    /* Run dns updown directly */
++    status = do_run_up_down_command(dns, es);
++#else
+     if (!updown_runner->required)
+     {
+         /* Run dns updown directly */
+@@ -1001,6 +1007,7 @@ run_up_down_command(bool up, struct options *o, const struct tuntap *tt,
+             status = -1;
+         }
+     }
++#endif /* ifdef TARGET_OS2 */
+ 
+     gc_free(&gc);
+     msg(M_INFO, "dns %s command exited with status %d", up ? "up" : "down", status);
+diff --git a/src/openvpn/event.c b/src/openvpn/event.c
+index 9e17807..8b3f107 100644
+--- a/src/openvpn/event.c
++++ b/src/openvpn/event.c
+@@ -59,7 +59,9 @@
+  * This should be set to the highest file descriptor
+  * which can be used in one of the FD_ macros.
+  */
+-#ifdef FD_SETSIZE
++#ifdef TARGET_OS2
++#define SELECT_MAX_FDS MAXSOCKETS /* socket numbers are system-wide */
++#elif defined(FD_SETSIZE)
+ #define SELECT_MAX_FDS FD_SETSIZE
+ #else
+ #define SELECT_MAX_FDS 256
+@@ -1016,8 +1018,21 @@ se_wait_return(struct se_set *ses, fd_set *read, fd_set *write, struct event_set
+                int outlen)
+ {
+     int i, j = 0;
++#ifdef TARGET_OS2
++    /* walk the returned fds, not every possible socket number */
++    const int nread = read->fd_count;
++    const int total = nread + write->fd_count;
++    for (int k = 0; k < total && j < outlen; ++k)
++    {
++        i = k < nread ? read->fd_array[k] : write->fd_array[k - nread];
++        if (i < 0 || i > ses->maxfd || (k >= nread && FD_ISSET(i, read)))
++        {
++            continue; /* already reported with its read event */
++        }
++#else
+     for (i = 0; i <= ses->maxfd && j < outlen; ++i)
+     {
++#endif
+         const bool r = FD_ISSET(i, read);
+         const bool w = FD_ISSET(i, write);
+         if (r || w)
+diff --git a/src/openvpn/fdmisc.c b/src/openvpn/fdmisc.c
+index 6910f81..51d2a25 100644
+--- a/src/openvpn/fdmisc.c
++++ b/src/openvpn/fdmisc.c
+@@ -41,6 +41,11 @@ set_nonblock_action(socket_descriptor_t fd)
+     {
+         return false;
+     }
++#elif defined(TARGET_OS2)
++    if (ovpn_os2_set_nonblock(fd))
++    {
++        return false;
++    }
+ #else /* ifdef _WIN32 */
+     if (fcntl(fd, F_SETFL, O_NONBLOCK) < 0)
+     {
+@@ -54,7 +59,7 @@ set_nonblock_action(socket_descriptor_t fd)
+ bool
+ set_cloexec_action(socket_descriptor_t fd)
+ {
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(TARGET_OS2) /* OS/2 sockets are not C library handles */
+     if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0)
+     {
+         return false;
+diff --git a/src/openvpn/fdmisc.h b/src/openvpn/fdmisc.h
+index eac8075..d70f1d8 100644
+--- a/src/openvpn/fdmisc.h
++++ b/src/openvpn/fdmisc.h
+@@ -38,7 +38,17 @@ void set_cloexec(socket_descriptor_t fd);
+ static inline void
+ openvpn_fd_set(socket_descriptor_t fd, fd_set *setp)
+ {
+-#ifndef _WIN32 /* The Windows FD_SET() implementation does not overflow */
++#ifdef TARGET_OS2 /* fd_set is an array of fds, and FD_SET() adds duplicates */
++    u_int i;
++    for (i = 0; i < setp->fd_count; ++i)
++    {
++        if (setp->fd_array[i] == fd)
++        {
++            return;
++        }
++    }
++    ASSERT(fd >= 0 && setp->fd_count < FD_SETSIZE);
++#elif !defined(_WIN32) /* The Windows FD_SET() implementation does not overflow */
+     ASSERT(fd >= 0 && fd < FD_SETSIZE);
+ #endif
+     FD_SET(fd, setp);
+diff --git a/src/openvpn/openvpn.c b/src/openvpn/openvpn.c
+index 3a2a66a..f69d9ad 100644
+--- a/src/openvpn/openvpn.c
++++ b/src/openvpn/openvpn.c
+@@ -170,6 +170,14 @@ openvpn_main(int argc, char *argv[])
+     c.first_time = true;
+ 
+     /* initialize program-wide statics */
++#ifdef TARGET_OS2
++    if (!ovpn_os2_init())
++    {
++        fprintf(stderr, "openvpn: TCP/IP is not running (sock_init failed)\n");
++        return 1;
++    }
++#endif
++
+     if (init_static())
+     {
+         /*
+diff --git a/src/openvpn/options.c b/src/openvpn/options.c
+index 5992b11..851335a 100644
+--- a/src/openvpn/options.c
++++ b/src/openvpn/options.c
+@@ -909,7 +909,19 @@ init_options(struct options *o)
+     o->tmp_dir = getenv("TMPDIR");
+     if (!o->tmp_dir)
+     {
++#ifdef TARGET_OS2
++        o->tmp_dir = getenv("TMP");
++        if (!o->tmp_dir)
++        {
++            o->tmp_dir = getenv("TEMP");
++        }
++        if (!o->tmp_dir)
++        {
++            o->tmp_dir = ".";
++        }
++#else
+         o->tmp_dir = "/tmp";
++#endif
+     }
+ #endif /* _WIN32 */
+     o->allow_recursive_routing = false;
+@@ -4070,7 +4082,7 @@ check_file_access(const int type, const char *file, const int mode, const char *
+         {
+             msg(M_WARN | M_ERRNO, "WARNING: cannot stat file '%s'", file);
+         }
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(TARGET_OS2) /* no file permissions on OS/2 */
+         else
+         {
+             if (st.st_mode & (S_IRWXG | S_IRWXO))
+diff --git a/src/openvpn/platform.c b/src/openvpn/platform.c
+index 5f5fa6e..06fcec9 100644
+--- a/src/openvpn/platform.c
++++ b/src/openvpn/platform.c
+@@ -590,7 +590,7 @@ platform_create_temp_file(const char *directory, const char *prefix, struct gc_a
+ const char *
+ platform_gen_path(const char *directory, const char *filename, struct gc_arena *gc)
+ {
+-#ifdef _WIN32
++#if defined(_WIN32) || defined(TARGET_OS2)
+     const int CC_PATH_RESERVED = CC_LESS_THAN | CC_GREATER_THAN | CC_COLON | CC_DOUBLE_QUOTE
+                                  | CC_SLASH | CC_BACKSLASH | CC_PIPE | CC_QUESTION_MARK
+                                  | CC_ASTERISK;
+@@ -608,6 +608,8 @@ platform_gen_path(const char *directory, const char *filename, struct gc_arena *
+     if (safe_filename && strcmp(safe_filename, ".") && strcmp(safe_filename, "..")
+ #ifdef _WIN32
+         && win_safe_filename(safe_filename)
++#elif defined(TARGET_OS2)
++        && ovpn_os2_safe_filename(safe_filename)
+ #endif
+     )
+     {
+@@ -640,6 +642,9 @@ platform_absolute_pathname(const char *pathname)
+         const int c = pathname[0];
+ #ifdef _WIN32
+         return c == '\\' || (isalpha(c) && pathname[1] == ':' && pathname[2] == '\\');
++#elif defined(TARGET_OS2)
++        return c == '\\' || c == '/'
++               || (isalpha(c) && pathname[1] == ':' && (pathname[2] == '\\' || pathname[2] == '/'));
+ #else
+         return c == '/';
+ #endif
+diff --git a/src/openvpn/route.c b/src/openvpn/route.c
+index 5b1d012..54311eb 100644
+--- a/src/openvpn/route.c
++++ b/src/openvpn/route.c
+@@ -1703,7 +1703,7 @@ add_route(struct route_ipv4 *r, const struct tuntap *tt, unsigned int flags,
+     bool ret = openvpn_execve_check(&argv, es, 0, "ERROR: OS X route add command failed");
+     status = ret ? RTA_SUCCESS : RTA_ERROR;
+ 
+-#elif defined(TARGET_OPENBSD) || defined(TARGET_NETBSD)
++#elif defined(TARGET_OPENBSD) || defined(TARGET_NETBSD) || defined(TARGET_OS2)
+ 
+     argv_printf(&argv, "%s add", ROUTE_PATH);
+ 
+@@ -2151,7 +2151,7 @@ delete_route(struct route_ipv4 *r, const struct tuntap *tt, unsigned int flags,
+     argv_msg(D_ROUTE, &argv);
+     openvpn_execve_check(&argv, es, 0, "ERROR: OS X route delete command failed");
+ 
+-#elif defined(TARGET_OPENBSD) || defined(TARGET_NETBSD)
++#elif defined(TARGET_OPENBSD) || defined(TARGET_NETBSD) || defined(TARGET_OS2)
+ 
+     argv_printf(&argv, "%s delete -net %s %s -netmask %s", ROUTE_PATH, network, gateway, netmask);
+ 
+@@ -3855,6 +3855,25 @@ void
+ get_default_gateway(struct route_gateway_info *rgi, in_addr_t dest, openvpn_net_ctx_t *ctx)
+ {
+     CLEAR(*rgi);
++#ifdef TARGET_OS2
++    uint32_t gw, mask;
++    char iface[16];
++    if (ovpn_os2_default_gateway(&gw, &mask, iface))
++    {
++        rgi->gateway.addr = gw;
++        rgi->flags |= RGI_ADDR_DEFINED;
++        if (mask)
++        {
++            rgi->gateway.netmask = mask;
++            rgi->flags |= RGI_NETMASK_DEFINED;
++        }
++        if (iface[0])
++        {
++            strncpynt(rgi->iface, iface, sizeof(rgi->iface));
++            rgi->flags |= RGI_IFACE_DEFINED;
++        }
++    }
++#endif
+ }
+ void
+ get_default_gateway_ipv6(struct route_ipv6_gateway_info *rgi6, const struct in6_addr *dest,
+diff --git a/src/openvpn/run_command.c b/src/openvpn/run_command.c
+index 905caa3..608a9f8 100644
+--- a/src/openvpn/run_command.c
++++ b/src/openvpn/run_command.c
+@@ -173,9 +173,13 @@ openvpn_execve(const struct argv *a, const struct env_set *es, const unsigned in
+ 
+     if (a && a->argv[0])
+     {
+-#if defined(ENABLE_FEATURE_EXECVE)
++#if defined(ENABLE_FEATURE_EXECVE) || defined(TARGET_OS2)
+         if (openvpn_execve_allowed(flags))
+         {
++#ifdef TARGET_OS2
++            ret = ovpn_os2_spawn(a->argv, (char *const *)make_env_array(es, true, &gc),
++                                 (flags & S_NOWAITPID) != 0);
++#else
+             const char *cmd = a->argv[0];
+             char *const *argv = a->argv;
+             char *const *envp = (char *const *)make_env_array(es, true, &gc);
+@@ -202,6 +206,7 @@ openvpn_execve(const struct argv *a, const struct env_set *es, const unsigned in
+                     ret = OPENVPN_EXECVE_ERROR;
+                 }
+             }
++#endif /* ifdef TARGET_OS2 */
+         }
+         else
+         {
+diff --git a/src/openvpn/socket.h b/src/openvpn/socket.h
+index ea0e6e7..6ced30e 100644
+--- a/src/openvpn/socket.h
++++ b/src/openvpn/socket.h
+@@ -337,7 +337,11 @@ openvpn_bind(socket_descriptor_t sockfd, const struct sockaddr *addr, size_t add
+ 
+ #else /* ifdef _WIN32 */
+ 
++#ifdef TARGET_OS2
++#define openvpn_close_socket(s) ovpn_os2_soclose(s)
++#else
+ #define openvpn_close_socket(s) close(s)
++#endif
+ #define openvpn_select(nfds, readfds, writefds, exceptfds, timeout) \
+     select(nfds, readfds, writefds, exceptfds, timeout)
+ #define openvpn_send(sockfd, buf, len, flags) send(sockfd, buf, len, flags)
+diff --git a/src/openvpn/ssl.c b/src/openvpn/ssl.c
+index a102ade..c7354da 100644
+--- a/src/openvpn/ssl.c
++++ b/src/openvpn/ssl.c
+@@ -1961,6 +1961,8 @@ push_peer_info(struct buffer *buf, struct tls_session *session)
+         buf_printf(&out, "IV_PLAT=android\n");
+ #elif defined(_WIN32)
+         buf_printf(&out, "IV_PLAT=win\n");
++#elif defined(TARGET_OS2)
++        buf_printf(&out, "IV_PLAT=os2\n");
+ #endif
+         /* Announce that we do not require strict sequence numbers with
+          * TCP. (TCP non-linear) */
+diff --git a/src/openvpn/ssl_mbedtls.h b/src/openvpn/ssl_mbedtls.h
+index 6b678b2..a3859d5 100644
+--- a/src/openvpn/ssl_mbedtls.h
++++ b/src/openvpn/ssl_mbedtls.h
+@@ -101,6 +101,7 @@ struct tls_key_cache
+ #else /* !defined(MBEDTLS_SSL_KEYING_MATERIAL_EXPORT) */
+ struct tls_key_cache
+ {
++    char unused; /* C forbids an empty struct */
+ };
+ #endif
+ 
+diff --git a/src/openvpn/syshead.h b/src/openvpn/syshead.h
+index 582e130..0b56533 100644
+--- a/src/openvpn/syshead.h
++++ b/src/openvpn/syshead.h
+@@ -484,7 +484,7 @@ socket_defined(const socket_descriptor_t sd)
+ /*
+  * Do we support Unix domain sockets?
+  */
+-#if defined(PF_UNIX) && !defined(_WIN32)
++#if defined(PF_UNIX) && !defined(_WIN32) && !defined(TARGET_OS2)
+ #define UNIX_SOCK_SUPPORT 1
+ #else
+ #define UNIX_SOCK_SUPPORT 0
+@@ -514,7 +514,7 @@ socket_defined(const socket_descriptor_t sd)
+  * (Note: on win32 select is faster than poll and we avoid
+  * using poll there)
+  */
+-#if defined(HAVE_POLL_H) || !defined(_WIN32)
++#if defined(HAVE_POLL_H) || (!defined(_WIN32) && !defined(TARGET_OS2))
+ #define POLL 1
+ #else
+ #define POLL 0
+diff --git a/src/openvpn/tun.c b/src/openvpn/tun.c
+index 91ef6cb..a9fefca 100644
+--- a/src/openvpn/tun.c
++++ b/src/openvpn/tun.c
+@@ -1547,6 +1547,13 @@ do_ifconfig_ipv4(struct tuntap *tt, const char *ifname, int tun_mtu, const struc
+ 
+     argv_msg(M_INFO, &argv);
+     openvpn_execve_check(&argv, es, S_FATAL, "Haiku ifconfig failed");
++#elif defined(TARGET_OS2)
++    /* example: ifconfig lan1 10.8.0.2 netmask 255.255.255.0 mtu 1500 up */
++    argv_printf(&argv, "%s %s %s netmask %s mtu %d up", IFCONFIG_PATH, ifname, ifconfig_local,
++                ifconfig_remote_netmask, tun_mtu);
++
++    argv_msg(M_INFO, &argv);
++    openvpn_execve_check(&argv, es, S_FATAL, "OS/2 ifconfig failed");
+ #else  /* if defined(TARGET_LINUX) */
+     msg(M_FATAL,
+         "Sorry, but I don't know how to do 'ifconfig' commands on this operating system.  You should ifconfig your TUN/TAP device manually or use an --up script.");
+@@ -1803,7 +1810,8 @@ tun_dco_enabled(struct tuntap *tt)
+ #endif
+ 
+ 
+-#if !(defined(_WIN32) || defined(TARGET_LINUX) || defined(TARGET_SOLARIS) || defined(TARGET_ANDROID))
++#if !(defined(_WIN32) || defined(TARGET_LINUX) || defined(TARGET_SOLARIS) || defined(TARGET_ANDROID) \
++      || defined(TARGET_OS2))
+ static void
+ open_tun_generic(const char *dev, const char *dev_type, const char *dev_node, struct tuntap *tt)
+ {
+@@ -1950,7 +1958,7 @@ open_tun_dco_generic(const char *dev, const char *dev_type, struct tuntap *tt,
+ }
+ #endif /* TARGET_LINUX || TARGET_FREEBSD*/
+ 
+-#if !(defined(_WIN32) || defined(TARGET_SOLARIS))
++#if !(defined(_WIN32) || defined(TARGET_SOLARIS) || defined(TARGET_OS2))
+ static void
+ close_tun_generic(struct tuntap *tt)
+ {
+@@ -6289,6 +6297,58 @@ ipset2ascii_all(struct gc_arena *gc)
+     return BSTR(&out);
+ }
+ 
++#elif defined(TARGET_OS2)
++
++void
++open_tun(const char *dev, const char *dev_type, const char *dev_node, struct tuntap *tt,
++         openvpn_net_ctx_t *ctx)
++{
++    unsigned long rc = 0;
++
++    if (tt->type != DEV_TYPE_TAP)
++    {
++        msg(M_FATAL, "The OS/2 driver only supports bridged devices: use --dev tap on both ends");
++    }
++    if (!dev_node)
++    {
++        msg(M_FATAL, "Use --dev-node lanN to name the TCP/IP interface MPTS bound to the TAP driver");
++    }
++    tt->fd = ovpn_os2_tap_open(&rc);
++    if (tt->fd < 0)
++    {
++        msg(M_FATAL, "Cannot open TAP driver OVPNET$ (OS/2 error %lu): is it installed?", rc);
++    }
++    set_nonblock(tt->fd);
++    tt->actual_name = string_alloc(dev_node, NULL);
++    msg(M_INFO, "TAP device OVPNET$ opened as %s", tt->actual_name);
++}
++
++void
++close_tun(struct tuntap *tt, openvpn_net_ctx_t *ctx)
++{
++    ASSERT(tt);
++
++    if (tt->fd >= 0)
++    {
++        ovpn_os2_tap_close();
++    }
++    free(tt->actual_name);
++    clear_tuntap(tt);
++    free(tt);
++}
++
++ssize_t
++write_tun(struct tuntap *tt, uint8_t *buf, int len)
++{
++    return ovpn_os2_tap_write(buf, len);
++}
++
++ssize_t
++read_tun(struct tuntap *tt, uint8_t *buf, int len)
++{
++    return ovpn_os2_tap_read(buf, len);
++}
++
+ #else                        /* generic */
+ 
+ void
+diff --git a/src/openvpn/tun_afunix.c b/src/openvpn/tun_afunix.c
+index f494d42..861243e 100644
+--- a/src/openvpn/tun_afunix.c
++++ b/src/openvpn/tun_afunix.c
+@@ -37,7 +37,7 @@
+ #include "socket.h"
+ #include "tun_afunix.h"
+ 
+-#ifndef WIN32
++#if !defined(WIN32) && !defined(TARGET_OS2)
+ /* Windows does implement some AF_UNIX functionality but key features
+  * like socketpair() and SOCK_DGRAM are missing */
+ 
