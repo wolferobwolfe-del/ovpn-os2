@@ -89,7 +89,8 @@ On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand:
 - `dev tap` and `dev tun` (net30): ping up to 6000 bytes in both directions without loss, a 3 MB file
   copied both ways and compared, and reconnecting without a reboot. The other end was this port built
   for Windows, with a Linux TCP/IP stack behind it.
-- `.cmd` scripts and their variables (`CMD.EXE` and 4OS2)
+- `up`, `down`, `tls-verify` and `dns-updown` scripts (`CMD.EXE` and 4OS2), also with certificate names
+  that contain commands
 - `dev tun` (subnet) to an OpenVPN server on the Internet, with pushed routes for all traffic and
   `dns-updown.cmd`: pings, name lookups and a web page work, and disconnecting removes the routes and
   restores `RESOLV2`

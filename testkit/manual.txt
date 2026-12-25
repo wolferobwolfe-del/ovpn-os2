@@ -61,7 +61,7 @@ Features in this manual are marked by how they were tested:
    Finding the default gateway ......................................... [A]
    Routes, with all traffic through the VPN (redirect-gateway def1) ... [A]
    DNS switching with DNS-UPDOWN.CMD ................................... [A]
-   .CMD scripts and their variables .................................... [A]
+   Scripts: up, down, tls-verify, dns-updown ........................... [A]
    Host names in "remote" .............................................. [U]
    --daemon, --plugin, --port-share, --multihome ....................... [W]
    Receiving LZO and LZ4 compressed packets ............................ [W]
@@ -592,18 +592,50 @@ OpenVPN can start your programs at certain moments, for example:
 Without "script-security 2" they are not run.  Scripts get information about
 the connection in environment variables such as DEV, IFCONFIG_LOCAL and
 FOREIGN_OPTION_1.  Their names are in capitals for .CMD and .BAT scripts, as
-CMD.EXE and REXX need, and in small letters for programs.  A script
-that only writes them down is a good start:
+CMD.EXE and REXX need, and in small letters for programs.  A script that only
+writes them down is a good start:
 
          @echo off
          set > c:\openvpn\vars.txt
 
-An "up" script must end with return code 0, or OpenVPN stops.
+An "up" script must end with return code 0, or OpenVPN stops.  A "down" script
+runs after a normal end and after a failed connection.  The variable SIGNAL
+tells the reason, for example "inactive" or "tls-error".
 
-FOR SAFETY, arguments with a " or % character are refused for .CMD and .BAT
-scripts.  They can come from the other side of the connection, and CMD.EXE has
-no safe way to pass them.  Programs such as "rexx.exe" or "perl.exe script.pl"
-get them unchanged.
+CHECKING CERTIFICATES.  A server can let a script decide who may connect:
+
+         script-security 2
+         tls-verify "c:/openvpn/check.cmd"
+
+It is started once for each certificate in the chain, with two arguments: the
+depth (0 is the client itself, 1 the authority that signed it) and the name.
+Return code 0 accepts, any other rejects.  This one, in REXX, accepts only two
+clients:
+
+         /* check.cmd */
+         parse arg depth .
+         if depth <> 0 then exit 0
+         name = value('X509_0_CN',, 'OS2ENVIRONMENT')
+         if name == 'alice' | name == 'bob' then exit 0
+         exit 1
+
+SAFETY.  The names in a certificate come from the other side, and may contain
+anything, even OS/2 commands.  OpenVPN passes them on safely:
+
+   - The characters & | < > ^ and ` arrive as plain text.
+   - A name with " or % is refused for .CMD and .BAT scripts, because CMD.EXE
+     has no safe way to pass it.  The script is not started, and the connection
+     is rejected.  The log says "external program fork failed".
+   - Programs such as "perl.exe script.pl" get every name unchanged.
+
+What your script does with a name can still be dangerous:
+
+   - Do not use such values in a plain batch file.  A line like
+     "echo %X509_0_CN%" runs a command that is hidden in the name.
+   - Use REXX, as above.  It treats the value as data.  Never put it into a
+     command for CMD.EXE, or into INTERPRET.
+   - This is also true for other values from the other side, such as
+     COMMON_NAME and USERNAME.
 
 
 ===============================================================================
