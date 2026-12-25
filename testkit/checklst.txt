@@ -1,8 +1,8 @@
 OpenVPN 2.7.10 for OS/2 - test checklist
 
-Nothing in this package has run on OS/2 yet.  OPENVPN.EXE has been tested only
-through a stand-in for the OS/2 calls on Windows.  The network driver's logic
-has been tested on Windows, but the driver itself has never been loaded.
+This package has run on ArcaOS 5 in VirtualBox: sections 2, 4 and 5, with the
+driver installed by hand.  It has not run on real hardware or other versions of
+OS/2.  Installing through MPTS and most of section 6 are untested on OS/2.
 
 
 1. BEFORE YOU START
@@ -46,10 +46,14 @@ the device OVPNET$.
 [ ] Add "OpenVPN Virtual Ethernet (open source)" and bind IBM TCP/IP to it.
     Leave your real adapter as it is.
 [ ] CONFIG.SYS now has DEVICE=x:\IBMCOM\MACS\OVPNTAP.OS2, before NETBIND.
-[ ] Reboot.  The driver shows no error, and LANTRAN.LOG lists it as bound.
-[ ] "ifconfig -a" or "netstat -n" shows one more lanN interface with an
-    Ethernet address starting 02:4f, or the one you set as NETADDRESS.
-    If it is not there, configure the interface in TCP/IP Configuration.
+[ ] If you edit PROTOCOL.INI by hand: it can end with an end-of-file character
+    (hex 1A).  Everything after it is ignored, so put the new section before
+    it.  If the driver does not load while TCP/IP is bound to it, your normal
+    network fails too.
+[ ] Reboot.  "OVPNET$ loaded, address 024F..." appears, and LANTRAN.LOG has no
+    PRO0025 error.
+[ ] After the first tunnel, "netstat -n" shows one more interface with that
+    address.  Before that, TCP/IP does not list it.
 [ ] Your normal network still works.
 
 
@@ -77,6 +81,8 @@ The same, with TUNPEER.CFG, TUNOS2.CFG and the addresses 10.98.0.1 and .2.
 [ ] ifconfig uses netmask 255.255.255.252
 [ ] ping both ways, large ping, file copy as above
 [ ] "arp -a" shows 10.98.0.1 at 06:4f:56:50:4e:01
+    TCP/IP remembers this for a while.  To use DEV TAP with the same address
+    afterwards, run "arp -d address" first.
 
 
 6. OTHER FEATURES

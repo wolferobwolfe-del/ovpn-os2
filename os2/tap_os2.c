@@ -16,6 +16,7 @@
 #define INCL_DOSMEMMGR
 #define INCL_DOSSEMAPHORES
 #define INCL_DOSERRORS
+#define INCL_DOSMISC
 #include <os2.h>
 #ifndef OVPN_OS2_IMPL
 #error "compile with -dOVPN_OS2_IMPL, or the wrappers call themselves"
@@ -185,6 +186,85 @@ find_iface(const uint8_t *mac, char *iface)
     free(t);
 }
 
+/* TCP/IP does not report an adapter's address before the interface has been
+ * configured once.  Until then, use the order in \IBMCOM\PROTOCOL.INI: the
+ * first section in the Bindings of TCP/IP is lan0, the second one lan1... */
+void
+ovpn_os2_iface_from_ini(FILE *f, char *iface)
+{
+    char line[512], section[64] = "", ours[64] = "", bindings[512] = "";
+    char *p, *v;
+    bool tcpip = false;
+    int n;
+
+    while (fgets(line, sizeof(line), f) && !strchr(line, 0x1A))
+    {
+        line[strcspn(line, ";\r\n")] = 0;
+        p = line + strspn(line, " \t");
+        if (*p == '[')
+        {
+            p[strcspn(p, "]")] = 0;
+            strncpy(section, p + 1, sizeof(section) - 1);
+            tcpip = false;
+            continue;
+        }
+        v = strchr(p, '=');
+        if (!v)
+        {
+            continue;
+        }
+        *v++ = 0;
+        p[strcspn(p, " \t")] = 0;
+        v += strspn(v, " \t\"");
+        if (!stricmp(p, "DriverName"))
+        {
+            v[strcspn(v, " \t\"")] = 0;
+            tcpip = !stricmp(v, "TCPIP$");
+            if (!stricmp(v, TAP_DEVICE))
+            {
+                strcpy(ours, section);
+            }
+        }
+        else if (!stricmp(p, "Bindings") && (tcpip || !strnicmp(section, "TCPIP", 5)))
+        {
+            strcpy(bindings, v);
+        }
+    }
+    /* an empty place in the list counts */
+    for (n = 0, p = bindings; ours[0] && *p && n < 8; ++n)
+    {
+        size_t len;
+        p += strspn(p, " \t\"");
+        len = strcspn(p, ", \t\"");
+        if (len == strlen(ours) && !strnicmp(p, ours, len))
+        {
+            sprintf(iface, "lan%d", n);
+            return;
+        }
+        p += strcspn(p, ",");
+        if (*p)
+        {
+            ++p;
+        }
+    }
+}
+
+static void
+find_iface_ini(char *iface)
+{
+    char name[] = "?:\\IBMCOM\\PROTOCOL.INI";
+    ULONG drive = 3;
+    FILE *f;
+    DosQuerySysInfo(QSV_BOOT_DRIVE, QSV_BOOT_DRIVE, &drive, sizeof(drive));
+    name[0] = (char)('A' + drive - 1);
+    f = fopen(name, "r");
+    if (f)
+    {
+        ovpn_os2_iface_from_ini(f, iface);
+        fclose(f);
+    }
+}
+
 int
 ovpn_os2_tap_open(bool tun, char *iface, unsigned long *os2rc)
 {
@@ -241,6 +321,10 @@ ovpn_os2_tap_open(bool tun, char *iface, unsigned long *os2rc)
     {
         memcpy(tun_eth_mac, mac, 6);
         find_iface(mac, iface);
+        if (!iface[0])
+        {
+            find_iface_ini(iface);
+        }
     }
     if (!ovpn_os2_socketpair(pair))
     {

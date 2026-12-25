@@ -1,0 +1,781 @@
+===============================================================================
+                     OpenVPN 2.7.10 for 32-bit OS/2
+                             USER'S MANUAL
+===============================================================================
+
+An unofficial port of OpenVPN to OS/2 Warp 4.5x, eComStation and ArcaOS, built
+with Open Watcom C.  This manual covers what is special on OS/2.  For every
+option in full, see the OpenVPN 2.7 manual at https://openvpn.net or run
+"openvpn --help".
+
+
+CONTENTS
+
+   1.  What this is, and how far it is tested
+   2.  How it works
+   3.  Requirements
+   4.  Files in the package
+   5.  Quick start
+   6.  Installing the program
+   7.  Installing the network driver
+   8.  Checking the installation
+   9.  Configuration files
+  10.  Connecting as a client
+  11.  Running a server
+  12.  Keys and certificates
+  13.  Routes and DNS
+  14.  Running in the background, and stopping
+  15.  Scripts
+  16.  Other features on OS/2
+  17.  Limits
+  18.  Problems and solutions
+  19.  Messages
+  20.  Removing it
+  21.  Security notes
+  22.  Building from source
+  23.  Licences and origin
+
+
+===============================================================================
+1.  WHAT THIS IS, AND HOW FAR IT IS TESTED
+===============================================================================
+
+OpenVPN joins two computers or networks through an encrypted tunnel over the
+Internet.  This package holds the program, OPENVPN.EXE, and a virtual network
+adapter driver, OVPNTAP.OS2, that connects it to OS/2 TCP/IP.
+
+Features in this manual are marked by how they were tested:
+
+   [A]  Works on ArcaOS 5 in VirtualBox (25 December 2026)
+   [W]  Works in a test build of the same code on Windows; not tried on OS/2
+   [U]  Written, but not tested
+
+   Self-test: encryption, key generation, TLS 1.3 tunnel ............... [A]
+   Network driver, installed by hand ................................... [A]
+   Network driver, installed through MPTS .............................. [U]
+   dev tap tunnel over UDP ............................................. [A]
+   dev tun tunnel over UDP, point-to-point addresses ................... [A]
+   dev tun with topology subnet ........................................ [W]
+   Tunnel over TCP ..................................................... [W]
+   Ctrl-C, and reconnecting without a reboot ........................... [A]
+   Finding the default gateway ......................................... [A]
+   Routes, including redirect-gateway .................................. [U]
+   Host names in "remote" .............................................. [U]
+   --daemon, --plugin, --port-share, --multihome ....................... [W]
+   Receiving LZO and LZ4 compressed packets ............................ [W]
+   Management interface, proxies ....................................... [U]
+
+In the ArcaOS tunnel tests, pings of 56, 1400 and 6000 bytes lost nothing in
+either direction, and a file of 3,000,000 bytes was copied both ways and came
+back identical, at about 400 KB per second.  The other end was this port built
+for Windows with a Linux TCP/IP stack.  A stock OpenVPN server, real hardware,
+and other versions of OS/2 have not been tried.
+
+
+===============================================================================
+2.  HOW IT WORKS
+===============================================================================
+
+   +------------------------- OS/2 computer --------------------------+
+   |                                                                  |
+   |   your programs (browser, FTP, ...)                              |
+   |            |                                                     |
+   |   +--------+---------------------------------+                   |
+   |   |              OS/2 TCP/IP                 |                   |
+   |   +----+--------------------------------+----+                   |
+   |        | lan1, for example              | lan0                   |
+   |        | 10.8.0.2                       | your real address      |
+   |   +----+-----------+               +----+------------+           |
+   |   | OVPNTAP.OS2    |               | real network    |           |
+   |   | device OVPNET$ |               | card driver     |           |
+   |   +----+-----------+               +----+------------+           |
+   |        | plain packets                  | encrypted packets      |
+   |   +----+-----------+                    |                        |
+   |   |  OPENVPN.EXE   +--------------------+                        |
+   |   +----------------+   (through TCP/IP) |                        |
+   +-----------------------------------------|------------------------+
+                                             |
+                                         Internet
+                                             |
+                                      OpenVPN server
+
+The driver looks like an ordinary Ethernet card to TCP/IP.  What TCP/IP sends
+to it goes to OPENVPN.EXE, which encrypts it and sends it over the real card.
+Packets from the other side take the same way back.
+
+DEV TAP AND DEV TUN.  There are two kinds of tunnel, and both ends must use
+the same kind:
+
+   dev tun   carries IP packets.  Most VPN servers use this.
+   dev tap   carries whole Ethernet frames, as if both ends were on one LAN.
+
+The OS/2 adapter is always Ethernet.  For dev tun, OPENVPN.EXE adds and removes
+the Ethernet headers itself, and answers ARP requests with the made-up address
+06:4f:56:50:4e:01.
+
+
+===============================================================================
+3.  REQUIREMENTS
+===============================================================================
+
+   - OS/2 Warp 4.5x, eComStation or ArcaOS
+   - TCP/IP 4.1 or later, with TCPIP32.DLL.  "inetver" shows the version.
+   - IFCONFIG.EXE and ROUTE.EXE on the PATH.  They come with TCP/IP.
+   - MPTS, or the \IBMCOM directory that it sets up
+   - A Pentium or later processor
+   - A drive with long file names (HPFS or JFS) for the package
+   - The real network working before you start
+
+
+===============================================================================
+4.  FILES IN THE PACKAGE
+===============================================================================
+
+   OPENVPN.EXE            the program, client and server in one
+   CLIENT.OVPN            sample client configuration, to be edited
+   MANUAL.TXT             this file
+   README.TXT             short overview
+   CHECKLST.TXT           test checklist with expected results
+   SELFTEST.CMD           tests that need no driver
+   TLSSRV.CFG TLSCLI.CFG  used by SELFTEST.CMD
+   TAPOS2.CFG TAPPEER.CFG dev tap test: OS/2 side, other side
+   TUNOS2.CFG TUNPEER.CFG dev tun test: OS/2 side, other side
+   DRIVER\OVPNTAP.OS2     the virtual network adapter driver
+   DRIVER\OVPNTAP.NIF     its description, for MPTS
+   KEYS\                  PUBLIC sample keys.  For tests only, see section 21.
+   LICENSES\              licence texts
+   SRC\                   source of the driver and of the OS/2 changes
+
+
+===============================================================================
+5.  QUICK START
+===============================================================================
+
+   1. Unzip the package:
+
+         md c:\openvpn
+         cd c:\openvpn
+         unzip c:\download\ovpnos2.zip
+
+   2. Run SELFTEST.  It takes about a minute, needs no driver and changes
+      nothing in the system.  It deletes old *.LOG files in this
+      directory first.  Afterwards CLI.LOG must contain "Initialization
+      Sequence Completed".
+
+   3. Install the driver (section 7) and start OS/2 again.
+
+   4. Put the configuration and key files from your VPN provider or
+      administrator into the directory.  If you got a single .OVPN file with
+      the keys inside, that is all you need.
+
+   5. Start the tunnel:
+
+         openvpn --config client.ovpn
+
+      Wait for "Initialization Sequence Completed".  Leave the window open.
+
+   6. Ctrl-C ends the tunnel.
+
+
+===============================================================================
+6.  INSTALLING THE PROGRAM
+===============================================================================
+
+OPENVPN.EXE needs no installation.  Keep it in a directory of its own.  To
+start it from anywhere, add that directory to SET PATH in CONFIG.SYS.  It needs
+no DLLs besides those of OS/2 and TCP/IP.
+
+File names in a configuration file are relative to the directory you start
+OpenVPN from, not to the configuration file.  Use this to be sure:
+
+         openvpn --cd c:/openvpn --config client.ovpn
+
+
+===============================================================================
+7.  INSTALLING THE NETWORK DRIVER
+===============================================================================
+
+THE DRIVER RUNS IN THE KERNEL.  It has been used on one test system only.  An
+error in such a driver can stop OS/2 from starting.  Before you install it:
+
+   - Copy CONFIG.SYS and \IBMCOM\PROTOCOL.INI to a safe place.
+   - Know how to start without it: press Alt-F1 while the small white box is in
+     the top left corner at the start, and choose a command line.  Then put
+     REM in front of the OVPNTAP.OS2 line in CONFIG.SYS.
+   - In a virtual machine, take a snapshot.
+
+Install only one of OVPNTAP.OS2 and the older OPENVPN.SYS.  Both use the device
+name OVPNET$.
+
+
+7.1  BY HAND  [A]
+-----------------
+
+This is the way that was tested.  C: stands for your boot drive.
+
+Step 1.  Copy the driver:
+
+         copy driver\ovpntap.* c:\ibmcom\macs
+
+Step 2.  Add one line to CONFIG.SYS, after the line of your real network card:
+
+         DEVICE=C:\IBMCOM\MACS\OVPNTAP.OS2
+
+Step 3.  Change \IBMCOM\PROTOCOL.INI in three places.  In this example the real
+card uses the driver MMLEM; yours has another name.  "<--" marks what is new:
+
+         [PROT_MAN]
+            DRIVERNAME = PROTMAN$
+
+         [IBMLXCFG]
+            TCPIP_NIF = TCPIP.NIF
+            MMLEM_NIF = MMLEM.NIF
+            OVPNTAP_NIF = OVPNTAP.NIF                <-- 1
+
+         [TCPIP_NIF]
+            DriverName = TCPIP$
+            Bindings = MMLEM_NIF,OVPNTAP_NIF         <-- 2, after the comma
+
+         [MMLEM_NIF]
+            DriverName = MMLEM$
+
+         [OVPNTAP_NIF]                               <-- 3, two lines
+            DriverName = OVPNET$
+
+     Do not type the arrows.
+
+     Keep your real card FIRST in "Bindings".  The first entry is lan0, the
+     second is lan1, and so on.  Changing the order moves your real network to
+     another interface.
+
+     BEWARE OF THE END-OF-FILE CHARACTER.  Many PROTOCOL.INI files end with the
+     character hex 1A, which some editors show as an arrow or a box, or not at
+     all.  OS/2 ignores everything after it.  Put the new section BEFORE it.
+
+Step 4.  Shut down and start OS/2 again.  The driver shows:
+
+         OpenVPN virtual Ethernet driver (GPL, no warranty)
+         OVPNET$ loaded, address 024F........
+
+
+7.2  WITH MPTS  [U]
+-------------------
+
+   1. Start MPTS.  Choose Configure, then LAN adapters and protocols.
+   2. Choose Other adapters, and give it the DRIVER directory of this package.
+   3. Add "OpenVPN Virtual Ethernet (open source)" to the current
+      configuration, and add IBM TCP/IP to it.  Leave your real card as it is.
+   4. Leave MPTS, let it change CONFIG.SYS, and start OS/2 again.
+
+
+7.3  THE ADAPTER'S ADDRESS
+--------------------------
+
+Without a setting, the driver makes up a new Ethernet address, starting with
+02:4F, each time OS/2 starts.  That is fine for dev tun.  For dev tap you may
+want a fixed one, for example for a DHCP server or a filter on the other side.
+Add it to the driver's section in PROTOCOL.INI:
+
+         [OVPNTAP_NIF]
+            DriverName = OVPNET$
+            NETADDRESS = "02004F560001"
+
+It must have 12 hexadecimal digits, the second one 2, 6, A or E.  Every
+computer on the same VPN needs a different address.
+
+
+===============================================================================
+8.  CHECKING THE INSTALLATION
+===============================================================================
+
+   - \IBMCOM\LANTRAN.LOG must not contain PRO0025 or other errors.
+   - Your normal network must still work.
+   - "ifconfig lan1" shows an interface.  It has no address yet.
+
+Before the first tunnel, "netstat -n" does not list the new interface or shows
+its address as zeros.  That is normal: TCP/IP fills it in at the first use.
+
+Testing a tunnel with a second computer: see CHECKLST.TXT, sections 4 and 5.
+It uses the sample files TAPOS2.CFG and TUNOS2.CFG.
+
+
+===============================================================================
+9.  CONFIGURATION FILES
+===============================================================================
+
+A configuration file is plain text with one option per line.  Options are the
+same as on the command line, without the two dashes.  Lines starting with # or
+; are comments.
+
+FILE NAMES.  A backslash has a special meaning in configuration files.  Use
+either of these forms:
+
+         ca c:/openvpn/keys/ca.crt
+         ca c:\\openvpn\\keys\\ca.crt
+
+Put names with spaces in double quotes.
+
+KEYS INSIDE THE FILE.  Certificates and keys can be part of the file:
+
+         <ca>
+         -----BEGIN CERTIFICATE-----
+         ...
+         -----END CERTIFICATE-----
+         </ca>
+
+The same works for <cert>, <key>, <tls-auth> and <tls-crypt>.
+
+DEV-NODE.  OPENVPN.EXE finds the interface by itself: by the adapter's address
+or, before its first use, by the order of "Bindings" in PROTOCOL.INI.  You need
+to name it only if that fails, or with the older driver OPENVPN.SYS:
+
+         dev-node lan1
+
+COMMANDS THAT SHOW SOMETHING AND END:
+
+         openvpn --version              version and libraries          [A]
+         openvpn --show-ciphers         ciphers for the data channel   [A]
+         openvpn --show-tls             ciphers for the control channel
+         openvpn --show-gateway         your default gateway           [A]
+         openvpn --help                 all options
+
+
+===============================================================================
+10.  CONNECTING AS A CLIENT
+===============================================================================
+
+A configuration for a typical server:
+
+         client
+         dev tun
+         proto udp4
+         remote vpn.example.com 1194
+         nobind
+         ca ca.crt
+         cert client.crt
+         key client.key
+         remote-cert-tls server
+         tls-crypt ta.key
+         verb 3
+
+Leave out lines for files you did not get.  Values that must match the server
+are "dev", "proto", the port, and "tls-crypt" or "tls-auth".
+
+Start it with:
+
+         openvpn --config client.ovpn
+
+USER NAME AND PASSWORD.  If the server asks for them, add:
+
+         auth-user-pass
+
+OpenVPN then asks in its window.  To read them from a file, write the user name
+on the first line and the password on the second, and use:
+
+         auth-user-pass login.txt
+
+Anyone who can read that file knows the password.  The passphrase of an
+encrypted private key can come from a file in the same way, with "askpass".
+
+A CONNECTION THROUGH TCP.  Some networks block UDP.  If the server offers TCP:
+
+         proto tcp4-client
+         remote vpn.example.com 443
+
+NORMAL MESSAGES of a good start, shortened:
+
+         TAP device OVPNET$ opened as lan1 (dev tun over Ethernet)
+         ifconfig.exe lan1 10.8.0.2 netmask 255.255.255.0 mtu 1500 up
+         Initialization Sequence Completed
+
+Only the last line means that the tunnel is ready.
+
+
+===============================================================================
+11.  RUNNING A SERVER
+===============================================================================
+
+A small server [W].  Clients get addresses from 10.8.0.0:
+
+         dev tun
+         proto udp4
+         port 1194
+         topology subnet
+         server 10.8.0.0 255.255.255.0
+         ca ca.crt
+         cert server.crt
+         key server.key
+         dh none
+         tls-crypt ta.key
+         keepalive 10 60
+         verb 3
+         log-append server.log
+
+Every client needs its own certificate.  The router in front of the server must
+pass UDP port 1194 to it.
+
+ACCESS TO THE LAN BEHIND THE SERVER [U].  Three things are needed:
+
+   1. The client needs a route.  On the server:
+
+         push "route 192.168.1.0 255.255.255.0"
+
+   2. OS/2 must pass packets between interfaces:
+
+         ipgate on
+
+   3. Computers on that LAN need a route back to 10.8.0.0 through the OS/2
+      server.  Usually this is set once in the LAN's router.
+
+SEVERAL ADDRESSES.  "multihome" [W] listens on each address the computer has
+when OpenVPN starts, with one socket each.  It is for servers only.
+
+SHARING A TCP PORT WITH A WEB SERVER [W].  With "proto tcp4-server":
+
+         port 443
+         port-share 127.0.0.1 8443
+
+Connections that are not OpenVPN go to the web server on port 8443.  On OS/2 a
+second OPENVPN.EXE does this work, so you see two in the process list.
+
+
+===============================================================================
+12.  KEYS AND CERTIFICATES
+===============================================================================
+
+A setup has one certificate authority (CA), one certificate for the server and
+one for each client:
+
+   File          Belongs on              Secret?
+   ------------  ----------------------  -------------------------------------
+   ca.crt        server, all clients     no
+   ca.key        nowhere near the VPN    YES - can create valid certificates
+   server.crt    server                  no
+   server.key    server                  YES
+   client.crt    that client             no
+   client.key    that client             YES
+   ta.key        server, all clients     YES
+
+This package does not create certificates.  Use Easy-RSA from the OpenVPN
+project on a Linux, Windows or Mac computer, and copy the files.
+
+The shared key ta.key can be made with OPENVPN.EXE [A]:
+
+         openvpn --genkey secret ta.key
+
+RANDOM NUMBERS.  Good keys need good random numbers, and OS/2 has no generator
+of its own.  This port mixes three sources:
+
+   - the RDRAND instruction of newer processors
+   - a random driver, /dev/urandom$ or /dev/random$, if installed
+   - small variations in processor timing
+
+On a processor without RDRAND and without such a driver, only the timing is
+left.  Its quality has not been measured on OS/2.  In that case create ta.key
+on another system, and preferably do not use the computer for a VPN that needs
+strong protection: each connection needs fresh random numbers too.
+
+
+===============================================================================
+13.  ROUTES AND DNS
+===============================================================================
+
+ROUTES [U].  OpenVPN calls ROUTE.EXE to add the routes that the server sends,
+and to remove them at the end.  "netstat -r" shows them.
+
+   To add one yourself:            route 192.168.1.0 255.255.255.0
+   To ignore the server's routes:  route-nopull
+   To send all traffic through     redirect-gateway def1
+   the VPN:
+
+If OpenVPN is killed, routes can stay behind.  Remove them with "route delete",
+or start OS/2 again.
+
+DNS SERVERS ARE NOT SET.  Many servers send DNS server addresses to clients.
+This port does not change your DNS settings.  If names inside the VPN are not
+found, add the server by hand to the file RESOLV2 (or RESOLV) in the directory
+that SET ETC names:
+
+         nameserver 10.8.0.1
+
+Make a copy of the file first, and undo the change after the connection.  Or
+let a script do it: OpenVPN gives the addresses to an "up" script in the
+variables foreign_option_1, foreign_option_2 and so on (section 15).
+
+If all traffic goes through the VPN and your DNS server is not changed, names
+may be looked up outside the VPN, or not at all.
+
+
+===============================================================================
+14.  RUNNING IN THE BACKGROUND, AND STOPPING
+===============================================================================
+
+Any of these works from a command line:
+
+   In a window of its own:
+
+         start "VPN" /min openvpn --config client.ovpn
+
+   Without a window [A]:
+
+         detach openvpn --config client.ovpn --log vpn.log
+
+   With OpenVPN's own option [W]:
+
+         openvpn --config client.ovpn --daemon --log vpn.log
+
+In the background nobody can answer questions, so take passwords from files.
+Always use --log, or messages are lost.
+
+To start at boot, put the "detach" line at the end of STARTUP.CMD or into
+\TCPIP\BIN\TCPEXIT.CMD, after TCP/IP is running.
+
+STOPPING.
+
+   - In a window: Ctrl-C [A] or Ctrl-Break [U].  Both close the tunnel cleanly.
+   - In the background: use the management interface [U].  Start OpenVPN with
+
+         management 127.0.0.1 7505
+
+     and type "signal SIGTERM" after "telnet 127.0.0.1 7505".  Always use
+     127.0.0.1 here: anyone who reaches this port controls the VPN.
+   - To end by itself after a time without traffic, here 10 minutes [A]:
+
+         inactive 600
+
+   - As a last resort, end the process with a process killer.  Routes can stay
+     behind then.
+
+After the end, the interface keeps its last address.  This is harmless.  To
+switch it off:   ifconfig lan1 down
+
+
+===============================================================================
+15.  SCRIPTS
+===============================================================================
+
+OpenVPN can start your programs at certain moments, for example:
+
+         script-security 2
+         up "c:/openvpn/up.cmd"
+         down "c:/openvpn/down.cmd"
+
+Without "script-security 2" they are not run.  Scripts get information about
+the connection in environment variables such as dev, ifconfig_local and
+foreign_option_1.  A script that only writes them down is a good start:
+
+         @echo off
+         set > c:\openvpn\vars.txt
+
+An "up" script must end with return code 0, or OpenVPN stops.
+
+FOR SAFETY, arguments with a " or % character are refused for .CMD and .BAT
+scripts.  They can come from the other side of the connection, and CMD.EXE has
+no safe way to pass them.  Programs such as "rexx.exe" or "perl.exe script.pl"
+get them unchanged.
+
+
+===============================================================================
+16.  OTHER FEATURES ON OS/2
+===============================================================================
+
+ENCRYPTION.  Mbed TLS 3.6.8, with TLS 1.2 and TLS 1.3.  For data: AES-GCM,
+ChaCha20-Poly1305 and others.  See "openvpn --show-ciphers".
+
+COMPRESSION [W].  Compressed packets (LZO and LZ4) are understood, but this
+port, like every OpenVPN 2.7, never sends any.  Compression weakens the
+protection.  Use it only if an old server requires it.
+
+PLUG-INS [W].  "plugin" loads a 32-bit OS/2 DLL.  Its functions must use the
+__cdecl calling convention.  With Open Watcom, compile with
+
+         -ecc -dENABLE_CRYPTO_MBEDTLS
+
+The auth-pam and down-root plug-ins of OpenVPN are for Unix only.
+
+THE OLDER DRIVER [U].  OPENVPN.SYS of 2006, by Pavel Shtemenko, should work in
+place of OVPNTAP.OS2.  It needs a "dev-node lanN" line.  It is in
+OpenVPN_4-00.zip at http://hobbesarchive.com.
+
+
+===============================================================================
+17.  LIMITS
+===============================================================================
+
+   - One tunnel at a time.  There is one virtual adapter, and one program can
+     use it.
+   - No IPv6, inside or outside the tunnel.  OS/2 TCP/IP has none.
+   - With point-to-point addresses, both ends must fit in one network of at
+     most 65,536 addresses.  Otherwise use "topology subnet".
+   - No --user, --group and --chroot: OS/2 does not have them.
+   - No .p12 (PKCS#12) files, which Mbed TLS does not support in OpenVPN.
+     Convert them on another computer, for example with OpenSSL:
+
+         openssl pkcs12 -in my.p12 -nokeys -clcerts -out client.crt
+         openssl pkcs12 -in my.p12 -nokeys -cacerts -out ca.crt
+         openssl pkcs12 -in my.p12 -nocerts -out client.key
+
+   - No smart cards (PKCS#11).
+   - DNS servers sent by the VPN server are not set (section 13).
+
+
+===============================================================================
+18.  PROBLEMS AND SOLUTIONS
+===============================================================================
+
+THE DRIVER SAYS "no section in PROTOCOL.INI"
+   The [OVPNTAP_NIF] section is missing, or is after the end-of-file character
+   (section 7.1, step 3).  OS/2 may also show SYS1201.
+
+THE NORMAL NETWORK STOPPED WORKING AFTER INSTALLING THE DRIVER
+   LANTRAN.LOG probably shows PRO0025.  TCP/IP is bound to the driver, but the
+   driver did not load, and then nothing is bound.  Correct the mistake, or put
+   back your copies of CONFIG.SYS and PROTOCOL.INI.
+
+OS/2 DOES NOT START ANY MORE
+   Press Alt-F1 at the small white box, go to a command line, and put REM in
+   front of the OVPNTAP.OS2 line.  Pressing Alt-F2 there instead shows the name
+   of each driver as it loads, so you can see where it stops.
+
+ARCAOS HANGS AT THE LOGO AFTER A RESTART
+   Seen in VirtualBox: once after a restart, and again after a reset.  It
+   stopped before OVPNTAP.OS2 was loaded.  The cause is not known.  Shutting
+   down, switching the virtual machine off and starting it again helped.
+
+THE TUNNEL IS UP, BUT NOTHING ANSWERS
+   - "arp -a": is there an old entry?  After dev tun, TCP/IP remembers the
+     address 6:4f:56:50:4e:1 for the other end.  If you then use dev tap with
+     the same IP address, packets go to the wrong place.  Remove the entry,
+     here for 10.8.0.1:   arp -d 10.8.0.1
+   - Do both ends use the same "dev"?
+   - "netstat -r": does the address go through the right lanN?
+   - Is the network inside the VPN the same as your own, for example
+     192.168.1.0 on both sides?  One of them must change.
+   - A firewall on the other side may not answer pings.
+
+SMALL PINGS WORK, LARGE TRANSFERS STOP
+   Packets are too large for some part of the way.  Try:   mssfix 1300
+
+THE CONNECTION IS LOST AFTER SOME MINUTES WITHOUT TRAFFIC
+   Add "keepalive 10 60" on the server, or on both ends without a server.
+
+CERTIFICATE ERRORS
+   Check the date and time of the computer first.  A wrong year makes valid
+   certificates fail.
+
+FINDING OUT MORE
+   "verb 4" gives more messages, "verb 3" is normal.  Write them to a file with
+   "log vpn.log".
+
+
+===============================================================================
+19.  MESSAGES
+===============================================================================
+
+FROM THE DRIVER, WHILE OS/2 STARTS
+
+   OVPNET$ loaded, address ...
+      Good.
+   OVPNET$: PROTMAN is not loaded.
+      The line DEVICE=...\PROTMAN.OS2 is missing in CONFIG.SYS.  Install
+      networking first.
+   OVPNET$: no section in PROTOCOL.INI.
+      See section 18.
+   OVPNET$: NETADDRESS must be 12 hex digits, the 2nd even.
+      Correct the value, or remove it (section 7.3).
+   OVPNET$: PROTMAN refused the driver.
+      Another driver may use the same name.  Is OPENVPN.SYS also installed?
+
+FROM OPENVPN.EXE
+
+   openvpn: TCP/IP is not running (sock_init failed)
+      Start TCP/IP first.
+   Cannot open TAP driver OVPNET$ (OS/2 error n): is it installed?
+      With any number but 99, the driver is probably not loaded.  See
+      section 7.
+   Cannot open TAP driver OVPNET$ (OS/2 error 99): is it installed?
+      Another OPENVPN.EXE is using the driver.  End that one first.
+   Use --dev-node lanN to name the TCP/IP interface ...
+      The interface was not found.  Is OVPNTAP_NIF in "Bindings" of
+      PROTOCOL.INI?  If it is the second entry, use "dev-node lan1".
+   WARNING: --dev-node is lanX, but TCP/IP seems to use lanY ...
+      Remove the dev-node line, or correct it.
+   ... are too far apart for an OS/2 interface: use --topology subnet
+      See section 17.
+   On OS/2, --multihome needs --mode server.
+      Use "local" with one address in a client.
+   OS/2 ifconfig failed
+      Is IFCONFIG.EXE on the PATH?  Try the command from the log by hand.
+   TLS Error: TLS key negotiation failed to occur within 60 seconds
+      The server did not answer.  Check address, port, protocol, firewall, and
+      that "tls-crypt" or "tls-auth" is the same on both ends.
+   AUTH_FAILED
+      The server refused the user name or password.
+   Bad backslash usage
+      See "FILE NAMES" in section 9.
+
+
+===============================================================================
+20.  REMOVING IT
+===============================================================================
+
+   1. End OpenVPN.
+   2. Remove the adapter in MPTS.  Or, if you installed by hand, undo the three
+      changes in PROTOCOL.INI and remove the line in CONFIG.SYS.
+      Do both: with only one of them undone, your network does not work.
+   3. Start OS/2 again.
+   4. Delete OVPNTAP.OS2 and OVPNTAP.NIF in \IBMCOM\MACS, and the OpenVPN
+      directory.  Keep your keys if you still need them.
+
+
+===============================================================================
+21.  SECURITY NOTES
+===============================================================================
+
+   - NEVER USE THE FILES IN KEYS\ FOR A REAL VPN.  They are the public samples
+     of OpenVPN.  Everyone has the private keys.
+   - This is an unofficial port with little use so far.  Nobody has reviewed
+     its security.  Do not rely on it where a failure would do serious harm.
+   - Keep "remote-cert-tls server" in client configurations.  Without it,
+     another client of the same VPN could pretend to be the server.
+   - Use "tls-crypt" if you control both ends.
+   - OS/2 does not protect files from other users of the computer.  Anyone who
+     can use it can read the keys.
+   - Read section 12 about random numbers.
+
+
+===============================================================================
+22.  BUILDING FROM SOURCE
+===============================================================================
+
+The complete source is at  http://brinkbbs.org:8080/robert/ovpn-os2
+
+It is built on Windows with Open Watcom C 2.0 in C:\WATCOM, or where the
+variable WATCOM points:
+
+         build.cmd          builds openvpn.exe and ovpntap.os2
+         mkkit.ps1          packs this package, dist\ovpnos2.zip
+         build.cmd clean    removes the results
+
+SRC\ in this package holds the driver, the OS/2 layer and the changes.  With
+the original sources named in README.TXT and the two patches in SRC\PATCHES,
+it is the source of everything here.
+
+
+===============================================================================
+23.  LICENCES AND ORIGIN
+===============================================================================
+
+   OpenVPN 2.7.10       GNU GPL version 2, with additions; see OPENVPN.TXT
+   Mbed TLS 3.6.8       Apache 2.0, or GNU GPL version 2 or later
+   LZO 2.10             GNU GPL version 2 or later
+   LZ4 1.10.0           BSD
+   Driver OVPNTAP.OS2   GNU GPL version 2 or later.  Its framework follows
+                        nveth by nickk.
+
+The texts are in LICENSES\.  THERE IS NO WARRANTY OF ANY KIND.  This port is
+not made or supported by OpenVPN Inc.
+
+===============================================================================
+                             END OF MANUAL
+===============================================================================

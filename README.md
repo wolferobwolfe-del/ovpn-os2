@@ -3,7 +3,8 @@
 An unofficial port of the OpenVPN client/server to OS/2 (Warp 4.5x, eComStation, ArcaOS),
 cross-compiled from Windows with Open Watcom C 2.0.
 
-**Status: not yet run on OS/2.** See "What has been tested".
+**Status: works on ArcaOS 5 in VirtualBox**: self-test, `dev tap` and `dev tun`. Not yet run on
+Warp 4.5x, eComStation or real hardware. See "What has been tested".
 
 ## Layout
 
@@ -14,6 +15,7 @@ cross-compiled from Windows with Open Watcom C 2.0.
 | `os2/` | The OS/2 layer: sockets, name lookup, signals, processes, plug-ins, TAP client, entropy |
 | `driver/` | The virtual network driver, with a test of its logic that runs on Windows |
 | `lzo/`, `lz4/` | The needed parts of LZO 2.10 and LZ4 1.10.0, unchanged |
+| `testkit/manual.txt` | User's manual: installing, configuring, solving problems |
 | `testkit/`, `mkkit.ps1` | Test checklist, script and configurations; packs `dist/ovpnos2.zip` |
 | `makefile`, `build.cmd` | Build with `build.cmd`; clean with `build.cmd clean` |
 | `openvpn.exe`, `ovpntap.os2` | The results: 32-bit LX program and 16-bit driver |
@@ -27,9 +29,9 @@ cross-compiled from Windows with Open Watcom C 2.0.
 
 ## The driver
 
-`ovpntap.os2` is an NDIS 2 network driver written for this port. **It has never been loaded on
-OS/2.** It runs in the kernel, so a bug can stop the system from booting: try it on a test system
-first, and see `testkit/checklst.txt` for how to install and disable it.
+`ovpntap.os2` is an NDIS 2 network driver written for this port. It has
+been used on ArcaOS 5 in VirtualBox only. It runs in the kernel, so a bug can stop the system
+from booting: try it on a test system first, and see `testkit/checklst.txt` for how to install and disable it.
 
 It has the interface of the 2006 "OpenVPN Virtual Net Driver" by Pavel Shtemenko (`OPENVPN.SYS`,
 device `OVPNET$`), whose source was never published and whose terms do not clearly allow
@@ -42,7 +44,9 @@ should work with either; install only one. The NDIS framework follows
 - **`dev tun`**: the adapter is always Ethernet, so `os2/tun_eth.c` adds and removes the Ethernet
   header and answers ARP requests for every address except our own. IPv4 only. With `topology
   net30` or `p2p`, the interface gets the smallest netmask that covers both ends.
-- **`dev-node lanN`**: optional with `ovpntap.os2`, required with `OPENVPN.SYS`.
+- **`dev-node lanN`**: optional with `ovpntap.os2`, required with `OPENVPN.SYS`. The interface is
+  found by its address or, before its first use after a boot, by the order of `Bindings` in
+  `\IBMCOM\PROTOCOL.INI`.
 - **`--daemon`**: there is no `fork()`, so the program starts itself again in the background with
   the same command line. Use `--log`, and take passwords from files or the management interface:
   the background copy cannot ask.
@@ -75,7 +79,15 @@ long-lived keys on another system in that case.
 
 ## What has been tested
 
-OS/2 itself was not available, so the compiled OS/2 object files were linked, unchanged, with
+On ArcaOS 5 in VirtualBox (2026-12-25), with the driver installed by hand:
+
+- `testkit/selftest.cmd`: `--test-crypto`, key generation, gateway detection, and a TLS 1.3 tunnel
+  between two instances with key renegotiation
+- `dev tap` and `dev tun` (net30): ping up to 6000 bytes in both directions without loss, a 3 MB file
+  copied both ways and compared, and reconnecting without a reboot. The other end was this port built
+  for Windows, with a Linux TCP/IP stack behind it.
+
+On Windows, the compiled OS/2 object files were linked, unchanged, with
 `tests/shim_nt.c`, which maps the OS/2 socket and `Dos*` calls to Windows and imitates the TAP
 device with a small IP stack behind it. That build passes:
 
@@ -93,9 +105,9 @@ services imitated (`wmake test` in `driver/`).
 
 Separately, the 29 mbedTLS self-tests that were run pass with the same compiler options.
 
-**Not tested, because it needs a real OS/2 system:** loading `openvpn.exe`, loading
-the driver, moving actual network traffic, `ifconfig`/`route` calls, default gateway detection, host name
-lookup, Ctrl-C handling, and the quality of the timing-based entropy.
+**Not tested on OS/2:** a stock OpenVPN server at the other end, installing the driver through MPTS,
+`route` calls, host name lookup, `--daemon`, `--plugin`, `--port-share`, `--multihome`, real hardware,
+and the quality of the timing-based entropy.
 
 The TAP device name and IOCTLs follow the published OS/2 patch for OpenVPN 2.2.2
 (http://smedley.id.au/tmp/openvpn-2.2.2.diff).

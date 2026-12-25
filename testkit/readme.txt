@@ -1,9 +1,11 @@
 OpenVPN 2.7.10 for 32-bit OS/2 - test kit
 
-UNTESTED ON OS/2.  Read CHECKLST.TXT before you install the driver.
+TESTED ON ARCAOS 5 IN VIRTUALBOX ONLY.  Read CHECKLST.TXT before you install
+the driver.
 
 OPENVPN.EXE     OpenVPN client and server, with Mbed TLS 3.6.8, LZO 2.10, LZ4
 DRIVER\         OVPNTAP.OS2, the virtual network adapter, and its .NIF file
+MANUAL.TXT      User's manual: installing, configuring, solving problems
 CHECKLST.TXT    What to test, and what you should see
 SELFTEST.CMD    Tests that need no driver
 *.CFG           Test configurations.  CLIENT.OVPN is a sample for real use.
